@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DTI Twin 3D Viewer</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070d14;
+      font-family: sans-serif;
+      touch-action: none;
+      user-select: none;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+  </style>
+  <script src="./js/mqtt.min.js"></script>
+</head>
+<body>
+<div id="canvas-container"></div>
+
+<script type="module">
+import * as THREE from './js/three.module.min.js';
+import { OrbitControls } from './js/OrbitControls.js';
+
+const container = document.getElementById('canvas-container');
+
+// Canvas fallback if WebGL is unavailable on emulator
+function startCanvas2DFallback(reason) {
+  console.warn('Activating 2.5D Canvas fallback:', reason);
+  const canvas = document.createElement('canvas');
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  container.innerHTML = '';
+  container.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  let unitData = null;
+  let camX = 58, camZ = 24, zoom = 5.5, yaw = 0.62;
+  let activeTag = null, filterZone = null, forcedAlarm = null;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, container.clientWidth) * dpr;
+    canvas.height = Math.max(1, container.clientHeight) * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  window.addEventListener('resize', resize);
+
+  function isoProject(x, y, z) {
+    const dx = x - camX;
+    const dz = z - camZ;
+    const rx = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    const rz = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    return {
+      sx: w * 0.5 + rx * zoom,
+      sy: h * 0.48 + rz * zoom * 0.55 - y * zoom * 0.85,
+    };
+  }
+
+  function draw() {
+    const w = container.clientWidth, h = container.clientHeight;
+    ctx.fillStyle = '#08101a';
+    ctx.fillRect(0, 0, w, h);
+    if (!unitData) return;
+
+    // Zones
+    Object.entries(unitData.zones || {}).forEach(([zid, z]) => {
+      const [x1, z1, x2, z2] = z.bbox;
+      const p1 = isoProject(x1, 0, z1), p2 = isoProject(x2, 0, z1);
+      const p3 = isoProject(x2, 0, z2), p4 = isoProject(x1, 0, z2);
+      ctx.fillStyle = filterZone === zid ? 'rgba(56,189,248,0.16)' : 'rgba(15,28,43,0.75)';
+      ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p3.sx, p3.sy); ctx.lineTo(p4.sx, p4.sy);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+
+    const eqMap = new Map((unitData.equipments || []).map(e => [e.tag_dti, e]));
+    // Pipes
+    (unitData.pipes || []).forEach(p => {
+      const a = eqMap.get(p.from), b = eqMap.get(p.to);
+      if (!a || !b) return;
+      const pa = isoProject(a.pos_xyz_m[0], 2, a.pos_xyz_m[2]);
+      const pb = isoProject(b.pos_xyz_m[0], 2, b.pos_xyz_m[2]);
+      ctx.strokeStyle = /car-seal open/i.test(p.service) ? '#ef4444' : '#38bdf8';
+      ctx.lineWidth = Math.max(1.5, (p.diameter_in || 6) * 0.16);
+      ctx.beginPath(); ctx.moveTo(pa.sx, pa.sy); ctx.lineTo(pb.sx, pb.sy); ctx.stroke();
+    });
+
+    // Equipments
+    (unitData.equipments || []).forEach(eq => {
+      if (filterZone && eq.zone !== filterZone) return;
+      const [x, y, z] = eq.pos_xyz_m;
+      const height = eq.geometry?.height_m || eq.geometry?.stack_h_m || 2.5;
+      const pBase = isoProject(x, 0, z);
+      const pTop = isoProject(x, height, z);
+      const isSel = eq.tag_dti === activeTag;
+      const isAl = eq.tag_dti === forcedAlarm;
+      ctx.strokeStyle = isAl ? '#ef4444' : isSel ? '#38bdf8' : '#e2e8f0';
+      ctx.lineWidth = isSel || isAl ? 3 : 1.5;
+      ctx.fillStyle = isAl ? '#ef4444' : eq.type === 'fixed_bed_reactor' ? '#f97316' : eq.type === 'furnace' ? '#dc2626' : eq.type === 'stripping_tower' ? '#2563eb' : '#10b981';
+      const bw = Math.max(12, zoom * 1.4);
+      const bh = Math.max(12, pBase.sy - pTop.sy);
+      ctx.fillRect(pBase.sx - bw / 2, pBase.sy - bh, bw, bh);
+      ctx.strokeRect(pBase.sx - bw / 2, pBase.sy - bh, bw, bh);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(eq.tag_dti, pBase.sx, pBase.sy - bh - 4);
+    });
+  }
+
+  let drag = false, lx = 0, ly = 0, moved = 0;
+  canvas.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; ly = e.clientY; moved = 0; });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    moved += Math.hypot(dx, dy);
+    camX -= dx / zoom; camZ -= dy / (zoom * 0.6);
+    lx = e.clientX; ly = e.clientY;
+    draw();
+  });
+  canvas.addEventListener('pointerup', e => {
+    drag = false;
+    if (moved < 8 && unitData) {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left, py = e.clientY - rect.top;
+      let best = null, bestD = 36;
+      (unitData.equipments || []).forEach(eq => {
+        const p = isoProject(eq.pos_xyz_m[0], 1, eq.pos_xyz_m[2]);
+        const d = Math.hypot(px - p.sx, py - p.sy);
+        if (d < bestD) { bestD = d; best = eq; }
+      });
+      if (best) {
+        activeTag = best.tag_dti;
+        draw();
+        window.AndroidBridge?.onEquipmentSelected?.(best.tag_dti);
+      }
+    }
+  });
+
+  async function load(unitKey) {
+    const file = unitKey === 'HDT_2500' ? './data/hdt2500_registry.json' : './data/alk6800_registry.json';
+    const resp = await fetch(file);
+    unitData = await resp.json();
+    camX = 56; camZ = 24;
+    resize();
+    window.AndroidBridge?.onSceneReady?.(unitKey);
+  }
+  window.Plant3D = {
+    loadUnit: load,
+    focusEquipment: (t) => { const e = (unitData?.equipments||[]).find(x=>x.tag_dti===t); if(e){ activeTag=t; camX=e.pos_xyz_m[0]; camZ=e.pos_xyz_m[2]; draw(); } },
+    setZoneFilter: (z) => { filterZone = z && z !== 'ALL' ? z : null; draw(); },
+    setLayerVisibility: () => draw(),
+    setCameraPreset: (p) => { yaw = p === 'top' ? 0 : 0.62; camX = 56; camZ = 24; draw(); },
+    setSimulationState: (_, a) => { forcedAlarm = a; draw(); },
+    connectMqtt: () => {},
+    disconnectMqtt: () => {},
+  };
+  load('ALK_6800');
+}
+
+// Scene, Camera, Renderer
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1623);
+scene.fog = new THREE.FogExp2(0x0b1623, 0.0026);
+
+const camera = new THREE.PerspectiveCamera(
+  46,
+  Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+  0.5,
+  600
+);
+camera.position.set(55, 42, 85);
+
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+} catch (_) {
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: false, failIfMajorPerformanceCaveat: false });
+  } catch (err) {
+    startCanvas2DFallback(err?.message || 'WebGL unavailable');
+  }
+}
+
+if (!renderer) {
+  throw new Error('Switched to 2.5D Canvas fallback');
+}
+
+let isSoftwareGpu = false;
+try {
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpuStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  isSoftwareGpu = /swiftshader|llvmpipe|software/i.test(gpuStr);
+} catch (_) {}
+
+renderer.setPixelRatio(isSoftwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+renderer.shadowMap.enabled = !isSoftwareGpu;
+if (!isSoftwareGpu) {
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+}
+renderer.toneMapping = isSoftwareGpu ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = isSoftwareGpu ? 1.0 : 1.25;
+container.appendChild(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  startCanvas2DFallback('WebGL context lost');
+});
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI / 2 - 0.03; // Never clip under ground
+controls.minDistance = 6;
+controls.maxDistance = 190;
+controls.target.set(55, 3, 24);
+controls.update();
+
+// Lighting
+const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.25);
+hemiLight.position.set(0, 80, 0);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
+dirLight.position.set(85, 95, 70);
+if (!isSoftwareGpu) {
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(1024, 1024);
+  dirLight.shadow.camera.near = 10;
+  dirLight.shadow.camera.far = 260;
+  dirLight.shadow.camera.left = -90;
+  dirLight.shadow.camera.right = 90;
+  dirLight.shadow.camera.top = 90;
+  dirLight.shadow.camera.bottom = -90;
+}
+scene.add(dirLight);
+
+const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.72);
+fillLight.position.set(-40, 35, -30);
+scene.add(fillLight);
+
+// Groups
+const worldGroup = new THREE.Group();
+const equipmentGroup = new THREE.Group();
+const pipeGroup = new THREE.Group();
+const rackGroup = new THREE.Group();
+const zoneGroup = new THREE.Group();
+const labelGroup = new THREE.Group();
+const flowGroup = new THREE.Group();
+scene.add(worldGroup);
+worldGroup.add(zoneGroup, rackGroup, equipmentGroup, pipeGroup, flowGroup, labelGroup);
+
+// Shared Geometries / State
+let currentUnit = 'ALK_6800';
+let registryData = null;
+const equipmentEntries = new Map(); // tag_dti -> { group, meshes, origColors, data, center, badgeSprite }
+const raycastTargets = [];
+const animatedFans = [];
+const flowParticles = [];
+const csoMarkers = [];
+let selectedTag = null;
+let activeZoneFilter = null;
+let alarmTag = null;
+let simMode = 'DEMO_NORMAL';
+let mqttClient = null;
+let cameraFly = null;
+
+// Materials cache
+const steelDarkMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.45, roughness: 0.45 });
+const steelLightMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.35 });
+const concreteMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.08, roughness: 0.85 });
+const nozzleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.3 });
+
+const TYPE_COLORS = {
+  fixed_bed_reactor: 0xf97316,      // Safety orange
+  stripping_tower: 0x2563eb,        // Process cobalt blue
+  vertical_separator_hp: 0x0284c7,  // High-pressure cyan-blue
+  vertical_separator: 0x0ea5e9,
+  horizontal_accumulator: 0x64748b, // Slate steel
+  shell_tube_exchanger: 0x94a3b8,   // Brushed steel
+  air_cooled_exchanger: 0x3b82f6,
+  furnace: 0xef4444,                // Brick red
+  centrifugal_pump: 0x10b981,       // Industrial emerald
+  metering_pump: 0x14b8a6,
+  reciprocating_compressor: 0x059669,
+  steam_ejector: 0x94a3b8,
+  filter_vessel: 0x94a3b8,
+  vessel_vertical: 0x60a5fa,
+  box_basin: 0x64748b,
+};
+
+function notifyAndroid(method, arg) {
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge[method] === 'function') {
+      window.AndroidBridge[method](arg);
+    }
+  } catch (e) {
+    console.warn('AndroidBridge error', method, e);
+  }
+}
+
+function clearGroup(group) {
+  while (group.children.length > 0) {
+    const child = group.children[0];
+    group.remove(child);
+    child.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+        } else {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+}
+
+function makeLabelSprite(text, subText, accentHex = '#38bdf8') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 76;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = 'rgba(8, 16, 26, 0.88)';
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 3;
+  if (typeof ctx.roundRect === 'function') {
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 244, 64, 12);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillRect(6, 6, 244, 64);
+    ctx.strokeRect(6, 6, 244, 64);
+  }
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 26px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 128, 36);
+
+  if (subText) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(subText.slice(0, 22), 128, 58);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(5.2, 1.55, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+function createEquipmentMesh(eq) {
+  const group = new THREE.Group();
+  const [x, y, z] = eq.pos_xyz_m || [0, 0, 0];
+  const geom = eq.geometry || {};
+  const baseHex = TYPE_COLORS[eq.type] || 0x64748b;
+  const mainMat = new THREE.MeshStandardMaterial({
+    color: baseHex,
+    metalness: eq.type === 'box_basin' || eq.type === 'furnace' ? 0.25 : 0.62,
+    roughness: eq.type === 'box_basin' || eq.type === 'furnace' ? 0.72 : 0.34,
+  });
+
+  const meshes = [];
+  const registerMesh = (m, isPrimary = true) => {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.tagDti = eq.tag_dti;
+    raycastTargets.push(m);
+    if (isPrimary) meshes.push(m);
+    group.add(m);
+    return m;
+  };
+
+  let topY = 2.0;
+
+  if (eq.type === 'fixed_bed_reactor' || eq.type === 'stripping_tower' ||
+      eq.type === 'vertical_separator_hp' || eq.type === 'vertical_separator' ||
+      eq.type === 'vessel_vertical' || eq.type === 'filter_vessel') {
+    const d = geom.diameter_m || 1.8;
+    const r = d * 0.5;
+    const h = geom.height_m || 5.0;
+    const baseElev = eq.elevation_m || 0;
+
+    // Concrete/steel skirt or legs if elevated
+    if (baseElev > 0.2) {
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, baseElev, 8), steelDarkMat);
+        leg.position.set(Math.cos(ang) * r * 0.75, baseElev * 0.5, Math.sin(ang) * r * 0.75);
+        registerMesh(leg, false);
+      }
+    } else {
+      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.08, 0.7, 20), steelDarkMat);
+      skirt.position.y = 0.35;
+      registerMesh(skirt, false);
+    }
+
+    const bodyH = Math.max(1.2, h - r);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, bodyH, 24), mainMat);
+    body.position.y = baseElev + bodyH * 0.5 + 0.35;
+    registerMesh(body, true);
+
+    // Top & bottom domes
+    const topDome = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mainMat);
+    topDome.position.y = baseElev + bodyH + 0.35;
+    registerMesh(topDome, true);
+
+    // Platforms / tray rings on tall columns and reactors
+    if (h >= 8.0) {
+      const ringCount = eq.type === 'stripping_tower' ? 3 : 2;
+      for (let i = 1; i <= ringCount; i++) {
+        const py = baseElev + (bodyH * i) / (ringCount + 1) + 0.35;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.18, 0.08, 8, 24), steelLightMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = py;
+        registerMesh(ring, false);
+      }
+    }
+    topY = baseElev + h + 0.5;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'horizontal_accumulator' || eq.type === 'shell_tube_exchanger') {
+    const d = geom.diameter_m || 1.2;
+    const r = d * 0.5;
+    const len = geom.length_m || 4.0;
+    const centerElev = Math.max(r + 0.6, eq.elevation_m || y || 2.5);
+
+    // Twin saddle supports
+    [-len * 0.32, len * 0.32].forEach((ox) => {
+      const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.45, centerElev, d * 0.85), concreteMat);
+      saddle.position.set(ox, centerElev * 0.5, 0);
+      registerMesh(saddle, false);
+    });
+
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), mainMat);
+    cyl.rotation.z = Math.PI / 2;
+    cyl.position.y = centerElev;
+    registerMesh(cyl, true);
+
+    [-len * 0.5, len * 0.5].forEach((ox) => {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), mainMat);
+      cap.scale.set(0.55, 1, 1);
+      cap.position.set(ox, centerElev, 0);
+      registerMesh(cap, true);
+    });
+
+    if (eq.type === 'shell_tube_exchanger') {
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.16, r * 1.16, 0.25, 20), nozzleMat);
+      flange.rotation.z = Math.PI / 2;
+      flange.position.set(-len * 0.38, centerElev, 0);
+      registerMesh(flange, false);
+    }
+
+    topY = centerElev + r + 0.4;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'furnace') {
+    const w = geom.w_m || 4.0;
+    const h = geom.h_m || 4.2;
+    const d = geom.d_m || 5.5;
+    const stackH = geom.stack_h_m || 11.0;
+
+    // Legs / plinth
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 1.06, 0.8, d * 1.06), concreteMat);
+    plinth.position.y = 0.4;
+    registerMesh(plinth, false);
+
+    // Radiant firebox
+    const firebox = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mainMat);
+    firebox.position.y = 0.8 + h * 0.5;
+    registerMesh(firebox, true);
+
+    // Convective hood
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.4, d * 0.72), steelDarkMat);
+    hood.position.y = 0.8 + h + 0.7;
+    registerMesh(hood, false);
+
+    // Chimney stack
+    const stackLen = Math.max(4.0, stackH - h);
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, stackLen, 20), steelLightMat);
+    stack.position.y = 0.8 + h + 1.4 + stackLen * 0.5;
+    registerMesh(stack, true);
+
+    // Red aviation ring on stack top
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.67, 0.6, 20), mainMat);
+    band.position.y = 0.8 + h + 1.4 + stackLen - 0.5;
+    registerMesh(band, false);
+
+    topY = 0.8 + h + 1.4 + stackLen;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'air_cooled_exchanger') {
+    const w = geom.w_m || 6.0;
+    const h = geom.h_m || 1.5;
+    const d = geom.d_m || 3.2;
+    const elev = Math.max(3.0, eq.elevation_m || y || 8.0);
+
+    // Support columns
+    [[-w * 0.42, -d * 0.4], [w * 0.42, -d * 0.4], [-w * 0.42, d * 0.4], [w * 0.42, d * 0.4]].forEach(([lx, lz]) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.24, elev, 0.24), steelDarkMat);
+      col.position.set(lx, elev * 0.5, lz);
+      registerMesh(col, false);
+    });
+
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mainMat);
+    bank.position.y = elev + h * 0.5;
+    registerMesh(bank, true);
+
+    // Two spinning fin fans
+    [-w * 0.24, w * 0.24].forEach((fx) => {
+      const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.4, 20, 1, true), steelLightMat);
+      shroud.position.set(fx, elev + h + 0.2, 0);
+      registerMesh(shroud, false);
+
+      const fanHub = new THREE.Group();
+      fanHub.position.set(fx, elev + h + 0.22, 0);
+      const bladeGeom = new THREE.BoxGeometry(1.6, 0.06, 0.22);
+      const b1 = new THREE.Mesh(bladeGeom, nozzleMat);
+      const b2 = new THREE.Mesh(bladeGeom, nozzleMat);
+      b2.rotation.y = Math.PI / 2;
+      fanHub.add(b1, b2);
+      group.add(fanHub);
+      animatedFans.push(fanHub);
+    });
+
+    topY = elev + h + 0.5;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'centrifugal_pump' || eq.type === 'metering_pump') {
+    const base = geom.base_m || [1.0, 0.7];
+    const bw = base[0];
+    const bd = base[1];
+    const bh = geom.height_m || 1.0;
+
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(bw * 1.35, 0.28, bd * 1.35), concreteMat);
+    pad.position.y = 0.14;
+    registerMesh(pad, false);
+
+    // Pump volute
+    const volute = new THREE.Mesh(new THREE.CylinderGeometry(bd * 0.45, bd * 0.45, bw * 0.42, 16), mainMat);
+    volute.rotation.z = Math.PI / 2;
+    volute.position.set(-bw * 0.28, 0.28 + bh * 0.45, 0);
+    registerMesh(volute, true);
+
+    // Electric motor
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(bd * 0.38, bd * 0.38, bw * 0.65, 16), mainMat);
+    motor.rotation.z = Math.PI / 2;
+    motor.position.set(bw * 0.25, 0.28 + bh * 0.42, 0);
+    registerMesh(motor, true);
+
+    // Discharge riser stub
+    const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.6, 10), nozzleMat);
+    riser.position.set(-bw * 0.28, 0.28 + bh * 0.9, 0);
+    registerMesh(riser, false);
+
+    topY = 0.28 + bh + 0.35;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'reciprocating_compressor') {
+    const base = geom.base_m || [2.8, 1.4];
+    const bw = base[0];
+    const bd = base[1];
+    const bh = geom.height_m || 2.0;
+
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(bw * 1.2, 0.35, bd * 1.2), concreteMat);
+    skid.position.y = 0.175;
+    registerMesh(skid, false);
+
+    const block = new THREE.Mesh(new THREE.BoxGeometry(bw, bh * 0.72, bd), mainMat);
+    block.position.y = 0.35 + bh * 0.36;
+    registerMesh(block, true);
+
+    // Pulsation dampener drum
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, bw * 0.9, 16), steelLightMat);
+    bottle.rotation.z = Math.PI / 2;
+    bottle.position.set(0, 0.35 + bh * 0.95, 0);
+    registerMesh(bottle, true);
+
+    topY = 0.35 + bh + 0.4;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'steam_ejector') {
+    const elev = eq.elevation_m || y || 4.0;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.38, geom.length_m || 2.0, 16), mainMat);
+    cone.rotation.z = Math.PI / 2;
+    cone.position.y = elev;
+    registerMesh(cone, true);
+    topY = elev + 0.6;
+    group.position.set(x, 0, z);
+  } else if (eq.type === 'box_basin') {
+    const w = geom.w_m || 6.0;
+    const h = geom.h_m || 1.2;
+    const d = geom.d_m || 3.6;
+
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mainMat);
+    wall.position.y = h * 0.5;
+    registerMesh(wall, true);
+
+    const liquidMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.2, roughness: 0.2 });
+    const liquid = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.1, d * 0.85), liquidMat);
+    liquid.position.y = h + 0.02;
+    registerMesh(liquid, false);
+
+    // Two agitator motors
+    [-w * 0.22, w * 0.22].forEach((ax) => {
+      const ag = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.9, 12), steelLightMat);
+      ag.position.set(ax, h + 0.45, 0);
+      registerMesh(ag, false);
+    });
+
+    topY = h + 0.95;
+    group.position.set(x, 0, z);
+  }
+
+  // Label Sprite above equipment
+  const sprite = makeLabelSprite(eq.tag_dti, eq.alias || eq.zone.replace(/^Z\d_/, ''), '#38bdf8');
+  sprite.position.set(x, topY + 1.35, z);
+  labelGroup.add(sprite);
+
+  equipmentGroup.add(group);
+  equipmentEntries.set(eq.tag_dti, {
+    group,
+    meshes,
+    mainMat,
+    origColor: baseHex,
+    data: eq,
+    center: new THREE.Vector3(x, Math.max(1.2, topY * 0.48), z),
+    topY,
+    sprite,
+  });
+}
+
+function resolveEquipmentByPipeRef(refName) {
+  if (equipmentEntries.has(refName)) return equipmentEntries.get(refName);
+  const norm = refName.replace(/\s+/g, '').toUpperCase();
+  for (const [k, v] of equipmentEntries.entries()) {
+    const kn = k.replace(/\s+/g, '').toUpperCase();
+    if (kn === norm || kn.startsWith(norm)) return v;
+  }
+  return null;
+}
+
+function buildPipeRack(minX, maxX, rackZ) {
+  const span = Math.max(20, maxX - minX + 12);
+  const startX = minX - 6;
+  const endX = startX + span;
+  const step = 12;
+
+  // Longitudinal steel stringers at Y=8.5m and Y=10.5m
+  [8.5, 10.5].forEach((ry) => {
+    [-1.4, 1.4].forEach((rzOff) => {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.22, 0.22), steelDarkMat);
+      beam.position.set(startX + span * 0.5, ry, rackZ + rzOff);
+      rackGroup.add(beam);
+    });
+  });
+
+  // H-Frame bents
+  for (let bx = startX; bx <= endX; bx += step) {
+    [-1.4, 1.4].forEach((rzOff) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.26, 10.8, 0.26), steelDarkMat);
+      col.position.set(bx, 5.4, rackZ + rzOff);
+      col.castShadow = true;
+      rackGroup.add(col);
+    });
+    [8.5, 10.5].forEach((ry) => {
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 3.2), steelDarkMat);
+      cross.position.set(bx, ry, rackZ);
+      rackGroup.add(cross);
+    });
+  }
+}
+
+function buildPipes(pipes, rackZ) {
+  pipes.forEach((p, idx) => {
+    const fromEntry = resolveEquipmentByPipeRef(p.from);
+    const toEntry = resolveEquipmentByPipeRef(p.to);
+    if (!fromEntry || !toEntry) return;
+
+    const isFlare = /mechurrio|alivio|flare|r1804|r1811/i.test(p.service + ' ' + p.schedule);
+    const isCarSeal = /car-seal open/i.test(p.service);
+    const isGravity = /succión|succ|gravedad/i.test(p.service) && fromEntry.center.y > toEntry.center.y;
+
+    const pipeRadius = THREE.MathUtils.clamp((p.diameter_in || 6) * 0.014, 0.07, 0.34);
+    const color = isCarSeal ? 0xef4444 : isFlare ? 0xf59e0b : /h2|reciclo/i.test(p.service) ? 0x22d3ee : 0x38bdf8;
+
+    const pMat = new THREE.MeshStandardMaterial({
+      color,
+      metalness: 0.65,
+      roughness: 0.3,
+      emissive: isCarSeal ? 0x7f1d1d : 0x000000,
+      emissiveIntensity: isCarSeal ? 0.55 : 0.0,
+    });
+
+    const p1 = fromEntry.center.clone();
+    const p2 = toEntry.center.clone();
+    const points = [p1];
+
+    if (isGravity) {
+      const mid = new THREE.Vector3(p2.x, p1.y - 0.2, p2.z);
+      points.push(mid, p2);
+    } else {
+      const laneOffset = ((idx % 5) - 2) * 0.55;
+      const rackY = (isFlare ? 10.7 : 8.7) + (idx % 3) * 0.25;
+      const rz = rackZ + laneOffset;
+      points.push(
+        new THREE.Vector3(p1.x, rackY, p1.z),
+        new THREE.Vector3(p1.x, rackY, rz),
+        new THREE.Vector3(p2.x, rackY, rz),
+        new THREE.Vector3(p2.x, rackY, p2.z),
+        p2
+      );
+    }
+
+    // Remove consecutive duplicate points
+    const cleanPts = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      if (points[i].distanceTo(cleanPts[cleanPts.length - 1]) > 0.1) {
+        cleanPts.push(points[i]);
+      }
+    }
+    if (cleanPts.length < 2) return;
+
+    const path = new THREE.CurvePath();
+    for (let i = 0; i < cleanPts.length - 1; i++) {
+      path.add(new THREE.LineCurve3(cleanPts[i], cleanPts[i + 1]));
+    }
+
+    const segs = Math.max(12, cleanPts.length * 6);
+    const tubeGeom = new THREE.TubeGeometry(path, segs, pipeRadius, 8, false);
+    const tubeMesh = new THREE.Mesh(tubeGeom, pMat);
+    tubeMesh.castShadow = true;
+    pipeGroup.add(tubeMesh);
+
+    // Animated flow bead
+    const bead = new THREE.Mesh(
+      new THREE.SphereGeometry(pipeRadius * 1.45, 10, 10),
+      new THREE.MeshBasicMaterial({ color: isCarSeal ? 0xfca5a5 : 0xe0f2fe })
+    );
+    flowGroup.add(bead);
+    flowParticles.push({
+      mesh: bead,
+      path,
+      t: (idx * 0.17) % 1.0,
+      speed: isFlare ? 0.14 : 0.22,
+    });
+
+    // Car-Seal Open Padlock Valve Marker
+    if (isCarSeal) {
+      const midPt = path.getPointAt(0.5);
+      const markerGroup = new THREE.Group();
+      markerGroup.position.copy(midPt).add(new THREE.Vector3(0, 0.9, 0));
+
+      const valveBody = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.6, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0xca8a04,
+          emissiveIntensity: 0.7,
+          metalness: 0.4,
+          roughness: 0.25,
+        })
+      );
+      markerGroup.add(valveBody);
+
+      const csoSprite = makeLabelSprite('CSO ' + p.diameter_in + '"', p.id, '#facc15');
+      csoSprite.position.set(0, 1.35, 0);
+      csoSprite.scale.set(4.4, 1.3, 1);
+      markerGroup.add(csoSprite);
+
+      pipeGroup.add(markerGroup);
+      csoMarkers.push(valveBody);
+    }
+  });
+}
+
+function buildZones(zonesObj) {
+  let minX = 999, maxX = -999, minZ = 999, maxZ = -999;
+  Object.entries(zonesObj || {}).forEach(([zoneId, info]) => {
+    const b = info.bbox || [0, 0, 20, 20];
+    const [x1, z1, x2, z2] = b;
+    minX = Math.min(minX, x1); maxX = Math.max(maxX, x2);
+    minZ = Math.min(minZ, z1); maxZ = Math.max(maxZ, z2);
+
+    const w = Math.max(2, x2 - x1);
+    const d = Math.max(2, z2 - z1);
+    const cx = (x1 + x2) * 0.5;
+    const cz = (z1 + z2) * 0.5;
+
+    const padGeom = new THREE.PlaneGeometry(w, d);
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0x0f1c2b,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    const pad = new THREE.Mesh(padGeom, padMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(cx, 0.02, cz);
+    pad.receiveShadow = true;
+    zoneGroup.add(pad);
+
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 0.06, d));
+    const line = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: 0x1e40af, transparent: true, opacity: 0.65 })
+    );
+    line.position.set(cx, 0.04, cz);
+    zoneGroup.add(line);
+  });
+
+  if (minX > maxX) { minX = 0; maxX = 110; minZ = 0; maxZ = 50; }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+
+  // Main Ground Grid
+  const grid = new THREE.GridHelper(180, 45, 0x1e3a5f, 0x0f2035);
+  grid.position.set(cx, 0, cz);
+  zoneGroup.add(grid);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(240, 180),
+    new THREE.MeshStandardMaterial({ color: 0x070e17, roughness: 0.98 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(cx, -0.02, cz);
+  ground.receiveShadow = true;
+  zoneGroup.add(ground);
+
+  return { minX, maxX, minZ, maxZ, cx, cz };
+}
+
+function applyHighlights() {
+  equipmentEntries.forEach((entry, tag) => {
+    const inZone = !activeZoneFilter || entry.data.zone === activeZoneFilter;
+    entry.group.visible = inZone;
+    entry.sprite.visible = inZone && labelGroup.visible;
+
+    const isSelected = tag === selectedTag;
+    const isAlarm = tag === alarmTag;
+    const isRegenHighlight =
+      simMode === 'DEMO_REGEN' &&
+      currentUnit === 'HDT_2500' &&
+      (tag === 'D-2502' || tag === 'G-2510A' || tag === 'G-2510B');
+
+    entry.mainMat.color.setHex(
+      isAlarm ? 0xef4444 : isRegenHighlight ? 0xf59e0b : entry.origColor
+    );
+    entry.mainMat.emissive.setHex(
+      isAlarm ? 0x991b1b : isSelected ? 0x0284c7 : isRegenHighlight ? 0x78350f : 0x000000
+    );
+    entry.mainMat.emissiveIntensity = isAlarm ? 0.85 : isSelected ? 0.55 : isRegenHighlight ? 0.45 : 0.0;
+  });
+}
+
+function flyTo(pos, target) {
+  cameraFly = {
+    startPos: camera.position.clone(),
+    endPos: pos,
+    startTarget: controls.target.clone(),
+    endTarget: target,
+    progress: 0,
+  };
+}
+
+async function loadUnit(unitKey) {
+  currentUnit = unitKey;
+  selectedTag = null;
+  activeZoneFilter = null;
+  alarmTag = null;
+  raycastTargets.length = 0;
+  animatedFans.length = 0;
+  flowParticles.length = 0;
+  csoMarkers.length = 0;
+  equipmentEntries.clear();
+
+  clearGroup(equipmentGroup);
+  clearGroup(pipeGroup);
+  clearGroup(rackGroup);
+  clearGroup(zoneGroup);
+  clearGroup(labelGroup);
+  clearGroup(flowGroup);
+
+  const file = unitKey === 'HDT_2500' ? './data/hdt2500_registry.json' : './data/alk6800_registry.json';
+  try {
+    const resp = await fetch(file);
+    registryData = await resp.json();
+    const bounds = buildZones(registryData.zones);
+    const rackZ = unitKey === 'HDT_2500' ? 25.0 : 24.5;
+    buildPipeRack(bounds.minX, bounds.maxX, rackZ);
+    (registryData.equipments || []).forEach(createEquipmentMesh);
+    buildPipes(registryData.pipes || [], rackZ);
+    applyHighlights();
+
+    flyTo(
+      new THREE.Vector3(bounds.cx + 12, 42, bounds.cz + 62),
+      new THREE.Vector3(bounds.cx, 4, bounds.cz)
+    );
+    notifyAndroid('onSceneReady', unitKey);
+  } catch (err) {
+    console.error('Failed loading registry', err);
+  }
+}
+
+// Raycasting (tap vs drag)
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downX = 0;
+let downY = 0;
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downX = e.clientX;
+  downY = e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  const dx = e.clientX - downX;
+  const dy = e.clientY - downY;
+  if (Math.hypot(dx, dy) > 8) return; // Was orbit/pan drag
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(raycastTargets, false);
+  const visibleHit = hits.find((h) => {
+    const entry = equipmentEntries.get(h.object.userData.tagDti);
+    return entry && entry.group.visible;
+  });
+
+  if (visibleHit) {
+    const tag = visibleHit.object.userData.tagDti;
+    selectedTag = tag;
+    applyHighlights();
+    notifyAndroid('onEquipmentSelected', tag);
+  }
+});
+
+// Window Resize & Orientation changes
+function handleResize() {
+  const w = Math.max(1, container.clientWidth);
+  const h = Math.max(1, container.clientHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', handleResize);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(handleResize).observe(container);
+}
+
+// Bridge API called from Android Compose
+window.Plant3D = {
+  loadUnit: (unitKey) => loadUnit(unitKey),
+  focusEquipment: (tagDti) => {
+    const entry = resolveEquipmentByPipeRef(tagDti);
+    if (!entry) return;
+    selectedTag = entry.data.tag_dti;
+    applyHighlights();
+    const target = entry.center.clone();
+    const offset = new THREE.Vector3(14, Math.max(9, entry.topY * 0.7), 16);
+    flyTo(target.clone().add(offset), target);
+  },
+  setZoneFilter: (zoneId) => {
+    activeZoneFilter = zoneId && zoneId !== 'ALL' ? zoneId : null;
+    applyHighlights();
+    if (activeZoneFilter && registryData?.zones?.[activeZoneFilter]) {
+      const [x1, z1, x2, z2] = registryData.zones[activeZoneFilter].bbox;
+      const cx = (x1 + x2) * 0.5;
+      const cz = (z1 + z2) * 0.5;
+      flyTo(new THREE.Vector3(cx, 26, cz + 32), new THREE.Vector3(cx, 3, cz));
+    }
+  },
+  setLayerVisibility: (pipes, labels, racks, flow) => {
+    pipeGroup.visible = !!pipes;
+    labelGroup.visible = !!labels;
+    rackGroup.visible = !!racks;
+    flowGroup.visible = !!flow;
+    applyHighlights();
+  },
+  setCameraPreset: (preset) => {
+    const cx = currentUnit === 'HDT_2500' ? 54 : 58;
+    const cz = currentUnit === 'HDT_2500' ? 22 : 25;
+    if (preset === 'top') {
+      flyTo(new THREE.Vector3(cx, 96, cz + 4), new THREE.Vector3(cx, 0, cz));
+    } else if (preset === 'rack') {
+      flyTo(new THREE.Vector3(12, 13, cz + 14), new THREE.Vector3(85, 8, cz));
+    } else if (preset === 'south') {
+      flyTo(new THREE.Vector3(cx, 24, cz + 68), new THREE.Vector3(cx, 4, cz));
+    } else {
+      flyTo(new THREE.Vector3(cx + 16, 44, cz + 64), new THREE.Vector3(cx, 4, cz));
+    }
+  },
+  setSimulationState: (mode, forcedAlarmTag) => {
+    simMode = mode || 'DEMO_NORMAL';
+    alarmTag = forcedAlarmTag || null;
+    applyHighlights();
+  },
+  connectMqtt: (wsUrl, username, password) => {
+    if (mqttClient) {
+      try { mqttClient.end(true); } catch (_) {}
+      mqttClient = null;
+    }
+    if (!window.mqtt || !wsUrl) {
+      notifyAndroid('onMqttStatus', 'ERROR:Cliente MQTT no disponible o URL vacía');
+      return;
+    }
+    notifyAndroid('onMqttStatus', 'CONNECTING');
+    try {
+      const opts = { reconnectPeriod: 4000, connectTimeout: 8000 };
+      if (username) opts.username = username;
+      if (password) opts.password = password;
+      mqttClient = window.mqtt.connect(wsUrl, opts);
+      mqttClient.on('connect', () => {
+        notifyAndroid('onMqttStatus', 'CONNECTED');
+        const base = currentUnit === 'HDT_2500' ? 'refineria/elpalito/hdt2500/#' : 'refineria/elpalito/alk6800/#';
+        mqttClient.subscribe(base);
+      });
+      mqttClient.on('message', (topic, message) => {
+        notifyAndroid('onMqttMessage', JSON.stringify({ topic, payload: message.toString() }));
+      });
+      mqttClient.on('error', (err) => {
+        notifyAndroid('onMqttStatus', 'ERROR:' + (err?.message || 'Fallo de conexión MQTT'));
+      });
+      mqttClient.on('close', () => {
+        notifyAndroid('onMqttStatus', 'DISCONNECTED');
+      });
+    } catch (e) {
+      notifyAndroid('onMqttStatus', 'ERROR:' + e.message);
+    }
+  },
+  disconnectMqtt: () => {
+    if (mqttClient) {
+      try { mqttClient.end(true); } catch (_) {}
+      mqttClient = null;
+    }
+    notifyAndroid('onMqttStatus', 'DISCONNECTED');
+  },
+};
+
+// Render Loop
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+  const elapsed = clock.elapsedTime;
+
+  // Smooth Camera Fly-To
+  if (cameraFly) {
+    cameraFly.progress = Math.min(1, cameraFly.progress + dt * 2.2);
+    const k = 1 - Math.pow(1 - cameraFly.progress, 3);
+    camera.position.lerpVectors(cameraFly.startPos, cameraFly.endPos, k);
+    controls.target.lerpVectors(cameraFly.startTarget, cameraFly.endTarget, k);
+    if (cameraFly.progress >= 1) cameraFly = null;
+  }
+
+  // Rotate air cooler fans
+  for (let i = 0; i < animatedFans.length; i++) {
+    animatedFans[i].rotation.y += dt * 7.5;
+  }
+
+  // Animate flow spheres along piping
+  if (flowGroup.visible) {
+    for (let i = 0; i < flowParticles.length; i++) {
+      const fp = flowParticles[i];
+      fp.t = (fp.t + dt * fp.speed) % 1.0;
+      fp.path.getPointAt(fp.t, fp.mesh.position);
+    }
+  }
+
+  // Rotate & pulse Car-Seal Open markers
+  for (let i = 0; i < csoMarkers.length; i++) {
+    csoMarkers[i].rotation.y = elapsed * 1.4;
+  }
+
+  // Pulse alarm equipment emissive
+  if (alarmTag && equipmentEntries.has(alarmTag)) {
+    const entry = equipmentEntries.get(alarmTag);
+    entry.mainMat.emissiveIntensity = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 4.5));
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+animate();
+loadUnit('ALK_6800');
+</script>
+</body>
+</html>

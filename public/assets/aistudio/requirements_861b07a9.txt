@@ -1,0 +1,14 @@
+# requirements.txt  -  Microservicio FastAPI + DWSIM bridge (HDT-2500)
+# Instalar con:  pip install -r requirements.txt
+#
+# Notas:
+#   * pythonnet requiere Mono en Linux (ver Dockerfile).
+#   * En Windows pythonnet usa directamente el CLR de .NET Framework.
+#   * DWSIM (binarios .NET) se asume instalado en DWSIM_PATH (ver .env).
+
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pythonnet==3.0.3
+paho-mqtt==1.6.1
+pydantic==2.6.0
+python-multipart==0.0.9

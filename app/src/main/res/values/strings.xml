@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">DTI Twin 3D</string>
+    <string name="nav_viewer_3d">Visor 3D</string>
+    <string name="nav_catalog_dti">Catálogo DTI</string>
+    <string name="nav_ai_assistant">Asistente IA</string>
+    <string name="unit_alk6800">ALK-6800 (23 DTI)</string>
+    <string name="unit_hdt2500">HDT-2500 (15 DTI)</string>
+    <string name="hint_landscape_mode">Gira el móvil a horizontal para vista panorámica de sala de control</string>
+    <string name="action_inject_alarm">Simular alarma</string>
+    <string name="action_clear_alarm">Limpiar alarma</string>
+    <string name="action_connect_mqtt">Conectar MQTT</string>
+    <string name="action_disconnect_mqtt">Desconectar MQTT</string>
+    <string name="action_view_in_3d">Ver en 3D</string>
+    <string name="action_ask_gemini">Consultar a Gemini</string>
+    <string name="mqtt_dialog_title">Conexión MQTT WebSocket (Solo lectura)</string>
+    <string name="mqtt_url_label">Broker WebSocket (ws:// o wss://)</string>
+    <string name="mqtt_user_label">Usuario MQTT</string>
+    <string name="mqtt_pass_label">Contraseña MQTT</string>
+    <string name="mqtt_iec_notice">Cumple IEC 62443: conexión estrictamente de solo lectura hacia el broker DMZ.</string>
+    <string name="catalog_search_hint">Buscar tag, equipo, lámina o instrumento…</string>
+    <string name="ai_thinking_label">Pensamiento profundo</string>
+    <string name="ai_input_hint">Pregunta sobre DTI, lazos PID, S/D o anomalías…</string>
+    <string name="ai_send">Enviar</string>
+    <string name="ai_retry">Reintentar</string>
+    <string name="ai_clear">Nueva consulta</string>
+</resources>

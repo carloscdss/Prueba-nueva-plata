@@ -1,0 +1,22 @@
+{
+  "name": "hdt2500-nodered",
+  "version": "1.0.0",
+  "description": "Nodos adicionales de Node-RED para el gemelo digital HDT-2500 (OPC-UA, MQTT, TimescaleDB). El runtime base de Node-RED ya incluye los nodos MQTT core (mqtt-in/mqtt-out/mqtt-broker), por lo que aqui solo se declaran las contribuciones externas requeridas.",
+  "private": true,
+  "dependencies": {
+    "node-red-contrib-opcua": "*",
+    "node-red-contrib-postgres": "*"
+  },
+  "keywords": [
+    "node-red",
+    "hdt-2500",
+    "opc-ua",
+    "mqtt",
+    "timescaledb",
+    "gemelo-digital",
+    "pdvsa",
+    "elpalito"
+  ],
+  "author": "HDT-2500 Digital Twin Team",
+  "license": "MIT"
+}

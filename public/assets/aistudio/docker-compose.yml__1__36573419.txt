@@ -1,0 +1,204 @@
+# docker-compose.yml  -  Stack OT/IT minimo productivo para Gemelo Digital HDT-2500
+# 6 contenedores: OpenPLC + Mosquitto + Node-RED + TimescaleDB + FUXA + Grafana
+# Uso:
+#   1. cp .env.example .env  &&  editar .env
+#   2. docker compose up -d
+#   3. docker compose ps  (verificar 6 contenedores UP)
+#
+# Puertos expuestos:
+#   8080  -> OpenPLC HMI (logica IEC 61131-3)
+#   4840  -> OPC-UA server (open62541 embebido en OpenPLC)
+#   1883  -> Mosquitto MQTT TCP
+#   9001  -> Mosquitto MQTT over WebSocket (para Three.js)
+#   1880  -> Node-RED editor
+#   5432  -> TimescaleDB
+#   1881  -> FUXA web SCADA (sinopticos 2D del P&ID)
+#   3000  -> Grafana dashboards
+
+version: "3.9"
+
+services:
+
+  # ============================================================
+  # CAPA 1 - PLC VIRTUAL (OpenPLC) + OPC-UA SERVER
+  # ============================================================
+  openplc:
+    image: openplc/openplc-v3:latest
+    container_name: hdt2500_openplc
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # HMI web OpenPLC
+      - "4840:4840"   # OPC-UA server (tags del HDT-2500)
+    volumes:
+      - ./openplc/st_files:/config/openplc    # Logica IEC 61131-3 (.st)
+      - ./openplc/scripts:/config/scripts
+    networks: [ot_net]
+    environment:
+      - OPENPLC_MODE=server
+      - OPCUA_ENDPOINT=opc.tcp://0.0.0.0:4840
+    # Nota: cargar lazos PIC-283A/B, TIC-B2501, LIC-D2503 desde openplc/st_files/
+
+  # ============================================================
+  # CAPA 2 - BROKER MQTT (Eclipse Mosquitto)
+  # ============================================================
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: hdt2500_mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"   # MQTT TCP (para Node-RED, OpenPLC)
+      - "9001:9001"   # MQTT over WebSocket (para Three.js y Grafana)
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto/passwd:/mosquitto/config/passwd
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    networks: [ot_net]
+    # Topic pattern: refineria/elpalito/hdt2500/<zona>/<equipo>/<tag>
+
+  # ============================================================
+  # CAPA 2 - ORQUESTADOR (Node-RED)
+  # ============================================================
+  nodered:
+    image: nodered/node-red:3.1
+    container_name: hdt2500_nodered
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    volumes:
+      - ./nodered/flows:/data
+      - ./nodered/settings.js:/data/settings.js
+      - ./nodered/package.json:/data/package.json   # auto-instala node-red-contrib-opcua y node-red-contrib-postgres
+    environment:
+      - MQTT_BROKER=mosquitto
+      - MQTT_USER=${MQTT_USER:-hdt2500}
+      - MQTT_PWD=${MQTT_PWD}
+      - OPCUA_URL=opc.tcp://openplc:4840
+      - TIMESCALE_URL=postgres://hdt:${PG_PWD}@timescaledb:5432/hdt2500
+      - PG_PWD=${PG_PWD}
+      - FUXA_URL=http://fuxa:1881
+      - NR_SECRET=${NR_SECRET:-default_secret_change_me}
+      - NR_ADMIN_PWD=${NR_ADMIN_PWD:-admin}
+      - TZ=America/Caracas
+    depends_on:
+      - mosquitto
+      - openplc
+      - timescaledb
+    networks: [ot_net]
+    # Flujos: OPC-UA -> normalizacion -> MQTT + TimescaleDB
+    # El flow flows.json se carga automaticamente desde /data al arrancar. + FUXA
+
+  # ============================================================
+  # CAPA 3 - HISTORIADOR + CATOLO RELACIONAL (TimescaleDB)
+  # ============================================================
+  timescaledb:
+    image: timescale/timescaledb:2.13-pg15
+    container_name: hdt2500_timescale
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=hdt2500
+      - POSTGRES_USER=hdt
+      - POSTGRES_PASSWORD=${PG_PWD:-HDTpg2026}
+      - TS_TUNE_MEMORY=2GB
+      - TS_TUNE_NUM_CPUS=4
+    volumes:
+      - ./timescaledb/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./timescaledb/init/02-seed-tags.sql:/docker-entrypoint-initdb.d/02-seed-tags.sql
+      - timescale_data:/var/lib/postgresql/data
+    networks: [ot_net]
+    # Unifica: telemetria (hypertable tags) + inventario DTI (tabla equipos) + lazos (tabla loops)
+
+  # ============================================================
+  # CAPA 4 - SCADA/HMI 2D WEB (FUXA) - sinopticos del P&ID
+  # ============================================================
+  fuxa:
+    image: frangor2013/fuxa-server:latest
+    container_name: hdt2500_fuxa
+    restart: unless-stopped
+    ports:
+      - "1881:1881"
+    volumes:
+      - ./fuxa/projects:/opt/fuxa/server/projects   # sinopticos 2D del P&ID (JSON)
+    environment:
+      - FUXA_PORT=1881
+      - FUXA_DATASOURCES=opcua:opc.tcp://openplc:4840,mqtt:mqtt://mosquitto:1883,db:postgres://hdt:${PG_PWD}@timescaledb:5432/hdt2500
+    depends_on:
+      - openplc
+      - mosquitto
+      - timescaledb
+    networks: [ot_net]
+    # Construir 13 sinopticos 2D (uno por lamina DTI) en editor FUXA:
+    #   0002 - Alimentacion hacia Reactores
+    #   0003 - Horno de Carga y Reactor (B-2501 + D-2501)
+    #   0004 - Condensador y Flash HP (D-2502 con PIC-283A/B)
+    #   0005 - Compresores G-2510 A/B (con D-2506 y J-2500)
+    #   0006 - Torre Despojadora D-2503
+    #   0007 - Horno Rehervidor B-2502
+    #   0008 - Acumulador D-2504
+    #   0009 - Cabezal Mechurrio
+    #   0013/14 - Gas Combustible DBB
+    #   0015 - Detalles Bombas
+
+  # ============================================================
+  # CAPA 5 - DASHBOARDS (Grafana) - KPIs y tendencias
+  # ============================================================
+  grafana:
+    image: grafana/grafana:10.3.0
+    container_name: hdt2500_grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PWD:-admin}
+      - GF_INSTALL_PLUGINS=grafana-mqtt-datasource,natel-discrete-panel,marcusolsson-json-datasource
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_SERVER_ROOT_URL=http://localhost:3000
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - timescaledb
+      - mosquitto
+    networks: [ot_net]
+
+  # ============================================================
+  # CAPA 6 - FRONTEND WEB (Nginx) - sirve el visor 3D + GLB + JSON
+  # ============================================================
+  frontend:
+    image: nginx:1.25-alpine
+    container_name: hdt2500_frontend
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    volumes:
+      - ./frontend/3d:/usr/share/nginx/html/3d          # hdt2500_scene.html, hdt2500_model.glb, hdt2500_registry.json
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - grafana
+      - mosquitto
+    networks: [ot_net]
+    # Visor 3D:   http://localhost:8088/3d/hdt2500_scene.html
+    # GLB:         http://localhost:8088/3d/hdt2500_model.glb
+    # Registry:    http://localhost:8088/3d/hdt2500_registry.json
+
+# ============================================================
+# VOLUMES Y NETWORKS
+# ============================================================
+volumes:
+  mosquitto_data:
+  mosquitto_log:
+  timescale_data:
+  grafana_data:
+
+networks:
+  ot_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+          gateway: 172.28.0.1
+    # Asignar IPs fijas para que OpenPLC -> Node-RED -> Mosquitto sea determinista

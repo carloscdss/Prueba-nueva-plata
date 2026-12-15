@@ -1,0 +1,35 @@
+# mosquitto.conf  -  Broker MQTT del gemelo HDT-2500
+# Colocar en: mosquitto/mosquitto.conf
+
+# Puerto TCP para conexiones internas (Node-RED, OpenPLC, FastAPI)
+listener 1883
+allow_anonymous false
+password_file /mosquitto/config/passwd
+
+# WebSocket para el visor Three.js (navegador)
+listener 9001
+protocol websockets
+allow_anonymous false
+password_file /mosquitto/config/passwd
+
+# Logging
+log_dest file /mosquitto/log/mosquitto.log
+log_type error
+log_type warning
+log_type notice
+log_timestamp true
+log_timestamp_format %Y-%m-%dT%H:%M:%S
+
+# Persistencia
+persistence true
+persistence_location /mosquitto/data/
+
+# QoS 1 y 2 (necesario para historico confiable)
+max_qos 2
+
+# Limpiar clientes inactivos
+allow_zero_length_clientid false
+
+# NOTA: Crear el archivo passwd con:
+#   docker run --rm eclipse-mosquitto:2.0 mosquitto_passwd -c /dev/stdout hdt2500 > mosquitto/passwd
+# (pedira password, debe coincidir con MQTT_PWD del .env)

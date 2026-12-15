@@ -1,0 +1,6 @@
+{
+  "name": "DTI Twin 3D",
+  "description": "Gemelo Digital 3D Three.js y Catálogo DTI interactivo para la Unidad de Alquilación 6800-S y HDT-2500 con asistente de ingeniería Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

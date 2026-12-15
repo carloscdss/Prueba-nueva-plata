@@ -1,0 +1,1471 @@
+{
+  "_meta": {
+    "version": "2.0.0-corrected",
+    "generated": "2026-12-15",
+    "unit": "HDT-2500",
+    "refinery": "El Palito (PDVSA) - Complejo BTX",
+    "source": "DTI PLANTAS PROCESOS 2 - 2500 HDT crudo (13 laminas, 2500-1-50-0002 a 0015, Rev.1)",
+    "engineers": "M.W. Kellogg / VEPICA / PDVSA",
+    "corrections_vs_v1": [
+      "Tag unidad: HDT-2501 -> HDT-2500 (cajetines oficiales)",
+      "Reactor: R-2501 -> D-2501 (alias funcional R-2501 mantenido)",
+      "Rehervidor torre D-2503: M-2501 -> B-2502 (plano 0007)",
+      "M-2500 = Filtro/tambor de carga (plano 0002), NO horno",
+      "Lamina 0012 absorbida en 0007 (Nota 2 del plano 0007)"
+    ],
+    "mqtt_topic_pattern": "refineria/elpalito/hdt2500/<ZONA_COMPLETA>/<EQUIPO>/<TAG>",
+    "opcua_namespace": "ns=2;s=HDT2500.<equipo>.<tag>",
+    "payload_contract": {
+      "val": "number",
+      "unit": "string",
+      "quality": "good|bad|uncertain",
+      "alarm": "boolean",
+      "ts": "ISO8601"
+    },
+    "mqtt_topic_canonical_field": "mqtt_topic (nombre completo de zona, ej. Z3_HORNO_REACTOR)",
+    "mqtt_topic_note": "IMPORTANTE: El visor Three.js (hdt2500_scene.html) construye los topics usando eq.zone (nombre completo). El campo mqtt_topic de cada equipo DEBE usar tambien el nombre completo. NO usar el formato abreviado Z1/Z2/... en produccion. El campo mqtt_topic_short se mantiene solo para debugging.",
+    "corrections_v2_1": [
+      "Unificado patron MQTT a nombre completo de zona (Z3_HORNO_REACTOR) en JSON y HTML",
+      "Eliminada contraseña quemada del HTML (ahora usa prompt de login)",
+      "Anadido contenedor nginx al docker-compose para servir visor 3D"
+    ]
+  },
+  "zones": {
+    "Z1_BOMBEO": {
+      "desc": "Cuarto de bombas de carga y fondos",
+      "bbox": [
+        5,
+        18,
+        30,
+        25
+      ]
+    },
+    "Z2_PRECALENTAMIENTO": {
+      "desc": "Filtro carga + precalentadores + iny. agua/DMDS",
+      "bbox": [
+        28,
+        18,
+        50,
+        30
+      ]
+    },
+    "Z3_HORNO_REACTOR": {
+      "desc": "Horno de carga B-2501 + Reactor D-2501",
+      "bbox": [
+        48,
+        18,
+        70,
+        30
+      ]
+    },
+    "Z4_CONDENSACION_FLASH": {
+      "desc": "Aero-condensador + tambor flash HP D-2502",
+      "bbox": [
+        68,
+        18,
+        88,
+        30
+      ]
+    },
+    "Z5_FRACCIONAMIENTO": {
+      "desc": "Torre D-2503 + rehervidor B-2502 + acumulador D-2504",
+      "bbox": [
+        85,
+        18,
+        100,
+        30
+      ]
+    },
+    "Z6_RECICLO_H2": {
+      "desc": "Sep. succion D-2506 + compresores G-2510 A/B",
+      "bbox": [
+        8,
+        3,
+        40,
+        16
+      ]
+    },
+    "Z7_GAS_COMBUSTIBLE": {
+      "desc": "Trenes DBB gas combustible B-2501/B-2502",
+      "bbox": [
+        40,
+        3,
+        70,
+        16
+      ]
+    },
+    "Z8_SERVICIOS": {
+      "desc": "Vapor 200#/50#, agua enfriamiento, aire instrumentos, N2",
+      "bbox": [
+        70,
+        3,
+        95,
+        16
+      ]
+    }
+  },
+  "equipments": [
+    {
+      "tag_dti": "M-2500",
+      "alias": null,
+      "type": "filter_vessel",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Filtro/tambor de carga de nafta hacia bombas G-2501A/B",
+      "pos_xyz_m": [
+        12.0,
+        5.0,
+        25.0
+      ],
+      "elevation_m": 5.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 1.5,
+        "height_m": 3.5
+      },
+      "instruments": [
+        "LI-2504",
+        "PI-2501"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/M-2500",
+      "opcua_node": "ns=2;s=HDT2500.M-2500",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/M-2500"
+    },
+    {
+      "tag_dti": "G-2501A",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z1_BOMBEO",
+      "function": "Bomba de carga A (4in HP-31X) hacia E-2501A/B",
+      "pos_xyz_m": [
+        10.0,
+        0.8,
+        22.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PI-2502",
+        "FT-2501",
+        "PSV-2501A"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z1_BOMBEO/G-2501A",
+      "opcua_node": "ns=2;s=HDT2500.G-2501A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z1/G-2501A"
+    },
+    {
+      "tag_dti": "G-2501B",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z1_BOMBEO",
+      "function": "Bomba de carga B (spare)",
+      "pos_xyz_m": [
+        12.5,
+        0.8,
+        22.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PSV-2501B"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z1_BOMBEO/G-2501B",
+      "opcua_node": "ns=2;s=HDT2500.G-2501B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z1/G-2501B"
+    },
+    {
+      "tag_dti": "G-2506",
+      "alias": null,
+      "type": "metering_pump",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Bomba inyeccion DMDS (agente sulfurante)",
+      "pos_xyz_m": [
+        26.0,
+        0.8,
+        28.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.3,
+          0.3
+        ],
+        "height_m": 0.6
+      },
+      "instruments": [
+        "FI-2506"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/G-2506",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/G-2506"
+    },
+    {
+      "tag_dti": "D-2505",
+      "alias": null,
+      "type": "vessel_vertical",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Tambor de inyeccion de agua de lavado (410 gal, CS/SA-285 C)",
+      "pos_xyz_m": [
+        28.0,
+        1.5,
+        30.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 1.2,
+        "height_m": 2.5
+      },
+      "instruments": [
+        "LI-2505",
+        "PI-2503"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/D-2505",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/D-2505"
+    },
+    {
+      "tag_dti": "G-2507",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Bomba inyeccion agua de lavado",
+      "pos_xyz_m": [
+        30.0,
+        0.8,
+        30.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.4,
+          0.3
+        ],
+        "height_m": 0.7
+      },
+      "instruments": [
+        "FT-2507"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/G-2507",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/G-2507"
+    },
+    {
+      "tag_dti": "E-2501A",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Precalentador de carga A (shell 8in-600#)",
+      "pos_xyz_m": [
+        22.0,
+        4.5,
+        25.0
+      ],
+      "elevation_m": 4.5,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.6,
+        "length_m": 3.0
+      },
+      "instruments": [
+        "TI-2501",
+        "TI-2502",
+        "PI-2504"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/E-2501A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/E-2501A"
+    },
+    {
+      "tag_dti": "E-2501B",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0002",
+      "zone": "Z2_PRECALENTAMIENTO",
+      "function": "Precalentador de carga B (shell 10in-600#)",
+      "pos_xyz_m": [
+        22.0,
+        4.5,
+        28.0
+      ],
+      "elevation_m": 4.5,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.6,
+        "length_m": 3.0
+      },
+      "instruments": [
+        "TI-2503"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z2_PRECALENTAMIENTO/E-2501B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z2/E-2501B"
+    },
+    {
+      "tag_dti": "B-2501",
+      "alias": null,
+      "type": "furnace",
+      "lamina": "2500-1-50-0003",
+      "zone": "Z3_HORNO_REACTOR",
+      "function": "Horno de carga del reactor (seccion convectiva + radiante, 8 quemadores Z-2501, chimenea con compuerta por cadena, snuffing vapor 200#)",
+      "pos_xyz_m": [
+        50.0,
+        0.0,
+        25.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "furnace_box_with_stack",
+        "w_m": 4.0,
+        "h_m": 4.0,
+        "d_m": 6.0,
+        "stack_h_m": 12.0
+      },
+      "instruments": [
+        "TG-5011",
+        "TG-5015",
+        "TG-5016",
+        "FC-5001",
+        "FC-5005",
+        "FC-5007",
+        "XOV-2571",
+        "PIC-2503A",
+        "PIC-2503B"
+      ],
+      "piping_in": [
+        "P-2004 6in HP-31X desde E-2501B"
+      ],
+      "piping_out": [
+        "P-2005 20in MH-100# hacia D-2501"
+      ],
+      "interlocks": [
+        "S/D corte gas combustible (plano 0014)",
+        "DBB doble bloqueo y venteo"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z3_HORNO_REACTOR/B-2501",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z3/B-2501"
+    },
+    {
+      "tag_dti": "D-2501",
+      "alias": "R-2501",
+      "type": "fixed_bed_reactor",
+      "lamina": "2500-1-50-0003",
+      "zone": "Z3_HORNO_REACTOR",
+      "function": "Reactor de Hidrotratamiento (lecho catalitico 1-2 CoMo/NiMo, internas de distribucion, boquilla extraccion catalizador, 20in MH-100# entrada, 6in HH40 salida)",
+      "pos_xyz_m": [
+        62.0,
+        0.0,
+        25.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 2.0,
+        "height_m": 8.0
+      },
+      "instruments": [
+        "PT-2501A",
+        "PT-2503",
+        "PT-2504",
+        "TI-2504",
+        "TI-2505",
+        "XT-2573",
+        "XT-2575",
+        "PSV-2501A",
+        "PSV-2501B",
+        "PDIT-2502"
+      ],
+      "piping_in": [
+        "P-2005 20in MH-100# desde B-2501"
+      ],
+      "piping_out": [
+        "P-2006 6in HH40 hacia E-2502"
+      ],
+      "reactions": [
+        "HDS (hidrodesulfuracion)",
+        "HDN (hidrodenitrogenacion)",
+        "HDM (hidrodesmetalizacion)"
+      ],
+      "catalyst": "CoMo/NiMo lecho 1-2",
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z3_HORNO_REACTOR/D-2501",
+      "opcua_node": "ns=2;s=HDT2500.D-2501",
+      "note": "Tag oficial DTI = D-2501. Alias funcional R-2501 mantenido para trazabilidad con literatura M.W. Kellogg.",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z3/D-2501"
+    },
+    {
+      "tag_dti": "E-2502",
+      "alias": null,
+      "type": "air_cooled_exchanger",
+      "lamina": "2500-1-50-0004",
+      "zone": "Z4_CONDENSACION_FLASH",
+      "function": "Aero-condensador del efluente del reactor (fans AM/BM en rack elevado)",
+      "pos_xyz_m": [
+        70.0,
+        10.0,
+        25.0
+      ],
+      "elevation_m": 10.0,
+      "geometry": {
+        "primitive": "box",
+        "w_m": 6.0,
+        "h_m": 1.5,
+        "d_m": 3.0
+      },
+      "instruments": [
+        "TI-2506",
+        "TI-2507",
+        "FC-5002 (fans)"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z4_CONDENSACION_FLASH/E-2502",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z4/E-2502"
+    },
+    {
+      "tag_dti": "E-2503",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0004",
+      "zone": "Z4_CONDENSACION_FLASH",
+      "function": "Enfriador post aero-condensador",
+      "pos_xyz_m": [
+        76.0,
+        4.0,
+        25.0
+      ],
+      "elevation_m": 4.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.5,
+        "length_m": 2.5
+      },
+      "instruments": [
+        "TI-2508"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z4_CONDENSACION_FLASH/E-2503",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z4/E-2503"
+    },
+    {
+      "tag_dti": "D-2502",
+      "alias": null,
+      "type": "vertical_separator_hp",
+      "lamina": "2500-1-50-0004",
+      "zone": "Z4_CONDENSACION_FLASH",
+      "function": "Tambor Flash de Alta Presion (separador gas-liquido). Elevacion fondo 105'-8\" (32.2m). Control split-range PIC-283A/B en modo normal vs regeneracion",
+      "pos_xyz_m": [
+        82.0,
+        8.0,
+        25.0
+      ],
+      "elevation_m": 8.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 2.0,
+        "height_m": 6.0
+      },
+      "instruments": [
+        "LT-7603",
+        "PT-283",
+        "PI-2505",
+        "PI-2506",
+        "LG-2501",
+        "PSV-2502",
+        "PIC-283A",
+        "PIC-283B"
+      ],
+      "piping_in": [
+        "P-2007 6in HH40 desde E-2502"
+      ],
+      "piping_gas_out": [
+        "Gas cabeza hacia C-2526 (scrubber amina) y G-2510 A/B (reciclo H2)"
+      ],
+      "piping_liquid_out": [
+        "Liquido fondo hacia D-2503 (torre despojadora)"
+      ],
+      "control_loops": [
+        {
+          "tag": "PIC-283A/B",
+          "type": "split_range_pressure",
+          "mode_normal": "reciclo H2",
+          "mode_regen": "purga a antorcha"
+        }
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z4_CONDENSACION_FLASH/D-2502",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z4/D-2502"
+    },
+    {
+      "tag_dti": "G-2508",
+      "alias": null,
+      "type": "metering_pump",
+      "lamina": "2500-1-50-0004",
+      "zone": "Z4_CONDENSACION_FLASH",
+      "function": "Bomba de inyeccion de soda caustica",
+      "pos_xyz_m": [
+        80.0,
+        0.8,
+        28.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.3,
+          0.3
+        ],
+        "height_m": 0.6
+      },
+      "instruments": [
+        "FI-2508"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z4_CONDENSACION_FLASH/G-2508",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z4/G-2508"
+    },
+    {
+      "tag_dti": "D-2506",
+      "alias": null,
+      "type": "vertical_separator",
+      "lamina": "2500-1-50-0005",
+      "zone": "Z6_RECICLO_H2",
+      "function": "Separador de succion de compresores G-2510 A/B (vertical con demister). Elevacion 104'-0\" (31.7m)",
+      "pos_xyz_m": [
+        15.0,
+        6.0,
+        12.0
+      ],
+      "elevation_m": 6.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 1.8,
+        "height_m": 4.0
+      },
+      "instruments": [
+        "LT-7605",
+        "PI-2508",
+        "PSV-2507",
+        "LG-2502"
+      ],
+      "piping_in": [
+        "Gas cabeza D-2502"
+      ],
+      "piping_out": [
+        "Succion G-2510A y G-2510B"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z6_RECICLO_H2/D-2506",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z6/D-2506"
+    },
+    {
+      "tag_dti": "G-2510A",
+      "alias": null,
+      "type": "reciprocating_compressor",
+      "lamina": "2500-1-50-0005  +  2500-1-50-0010",
+      "zone": "Z6_RECICLO_H2",
+      "function": "Compresor reciclo H2 A (Dresser-Rand, motor AM). Supresores de pulsacion en succion y descarga",
+      "pos_xyz_m": [
+        12.0,
+        1.0,
+        8.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "compressor_skid",
+        "base_m": [
+          2.5,
+          1.2
+        ],
+        "height_m": 1.8
+      },
+      "instruments": [
+        "PT-2576",
+        "PT-2577",
+        "PI-2509",
+        "PSV-2508",
+        "PDISH-2529",
+        "PDISH-2530"
+      ],
+      "piping_out": [
+        "Descarga hacia E-2501 (tren precalentamiento)"
+      ],
+      "piping_purge": [
+        "N2 seco (32) para sello",
+        "Vapor 200# (14) eyector J-2500"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z6_RECICLO_H2/G-2510A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z6/G-2510A"
+    },
+    {
+      "tag_dti": "G-2510B",
+      "alias": null,
+      "type": "reciprocating_compressor",
+      "lamina": "2500-1-50-0005  +  2500-1-50-0011",
+      "zone": "Z6_RECICLO_H2",
+      "function": "Compresor reciclo H2 B (Dresser-Rand, motor BM). Supresores de pulsacion",
+      "pos_xyz_m": [
+        16.5,
+        1.0,
+        8.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "compressor_skid",
+        "base_m": [
+          2.5,
+          1.2
+        ],
+        "height_m": 1.8
+      },
+      "instruments": [
+        "PT-2578",
+        "PT-2579",
+        "PI-2510",
+        "PSV-2509",
+        "PDISH-2531",
+        "PDISH-2533"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z6_RECICLO_H2/G-2510B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z6/G-2510B"
+    },
+    {
+      "tag_dti": "G-2509",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0005",
+      "zone": "Z6_RECICLO_H2",
+      "function": "Bomba de agua de regeneracion hacia D-2506",
+      "pos_xyz_m": [
+        22.0,
+        0.8,
+        10.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.4,
+          0.3
+        ],
+        "height_m": 0.7
+      },
+      "instruments": [
+        "FI-2509"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z6_RECICLO_H2/G-2509",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z6/G-2509"
+    },
+    {
+      "tag_dti": "J-2500",
+      "alias": null,
+      "type": "steam_ejector",
+      "lamina": "2500-1-50-0005",
+      "zone": "Z6_RECICLO_H2",
+      "function": "Eyector de vapor (vapor 200# como fluido motor, gas de purga N2 seco)",
+      "pos_xyz_m": [
+        20.0,
+        4.0,
+        5.0
+      ],
+      "elevation_m": 4.0,
+      "geometry": {
+        "primitive": "ejector_cone",
+        "diameter_m": 0.3,
+        "length_m": 1.5
+      },
+      "instruments": [
+        "PI-2511"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z6_RECICLO_H2/J-2500",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z6/J-2500"
+    },
+    {
+      "tag_dti": "D-2503",
+      "alias": null,
+      "type": "stripping_tower",
+      "lamina": "2500-1-50-0006",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Torre despojadora (stripper) con vapor 200#. Placa de descarga a +14'-0\" (4.3m). Bridas 300# RTJ fuera de especificacion por tie-in BTX",
+      "pos_xyz_m": [
+        90.0,
+        0.0,
+        25.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 2.5,
+        "height_m": 18.0
+      },
+      "instruments": [
+        "TI-2510",
+        "TI-2511",
+        "TI-2512",
+        "PI-2515",
+        "PI-2516",
+        "LT-7604",
+        "FC-5008",
+        "PSV-2510A",
+        "PSV-2510B"
+      ],
+      "piping_in": [
+        "Liquido desde D-2502",
+        "Vapor 200# (stripping)"
+      ],
+      "piping_top_out": [
+        "Vapor cabeza hacia E-2505A/B"
+      ],
+      "piping_bottom_out": [
+        "Fondos hacia G-2504A/B"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/D-2503",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/D-2503"
+    },
+    {
+      "tag_dti": "E-2504A",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0006",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Intercambiador fondos calientes A",
+      "pos_xyz_m": [
+        80.0,
+        3.0,
+        22.0
+      ],
+      "elevation_m": 3.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.6,
+        "length_m": 3.0
+      },
+      "instruments": [
+        "TI-2513"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/E-2504A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/E-2504A"
+    },
+    {
+      "tag_dti": "E-2504B",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0006",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Intercambiador fondos calientes B",
+      "pos_xyz_m": [
+        80.0,
+        3.0,
+        25.0
+      ],
+      "elevation_m": 3.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.6,
+        "length_m": 3.0
+      },
+      "instruments": [
+        "TI-2514"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/E-2504B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/E-2504B"
+    },
+    {
+      "tag_dti": "E-2506",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0006",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Intercambiador de precalentamiento contra fondos",
+      "pos_xyz_m": [
+        78.0,
+        3.0,
+        28.0
+      ],
+      "elevation_m": 3.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.5,
+        "length_m": 2.5
+      },
+      "instruments": [
+        "TI-2515"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/E-2506",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/E-2506"
+    },
+    {
+      "tag_dti": "G-2504A",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0006  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de fondos de D-2503 A (API Plan 52)",
+      "pos_xyz_m": [
+        88.0,
+        0.8,
+        22.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PI-2517",
+        "FT-2503"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2504A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2504A"
+    },
+    {
+      "tag_dti": "G-2504B",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0006  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de fondos de D-2503 B (spare, API Plan 52)",
+      "pos_xyz_m": [
+        90.5,
+        0.8,
+        22.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PI-2518"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2504B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2504B"
+    },
+    {
+      "tag_dti": "M-2501",
+      "alias": null,
+      "type": "filter_vessel",
+      "lamina": "2500-1-50-0006",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Filtro/acondicionador de producto",
+      "pos_xyz_m": [
+        88.0,
+        1.5,
+        30.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "cylinder_vertical",
+        "diameter_m": 0.8,
+        "height_m": 1.5
+      },
+      "instruments": [
+        "PDIT-2503"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/M-2501",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/M-2501"
+    },
+    {
+      "tag_dti": "B-2502",
+      "alias": null,
+      "type": "furnace",
+      "lamina": "2500-1-50-0007",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Horno rehervidor de la torre despojadora D-2503 (reemplaza lamina 0012). Alimentado por bombas G-2502A/B. Vapor baja presion 50# (15). Enclavamientos S/D conectados a plano 0014",
+      "pos_xyz_m": [
+        85.0,
+        0.0,
+        32.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "furnace_box_with_stack",
+        "w_m": 3.0,
+        "h_m": 3.5,
+        "d_m": 4.0,
+        "stack_h_m": 8.0
+      },
+      "instruments": [
+        "TG-5012",
+        "TG-5013",
+        "FC-5010",
+        "FC-5011",
+        "PIC-2504A",
+        "PIC-2504B",
+        "XOV-2572"
+      ],
+      "piping_in": [
+        "Fondos desde G-2502A/B"
+      ],
+      "piping_out": [
+        "Retorno a D-2503 (rehervidor)"
+      ],
+      "interlocks": [
+        "S/D corte gas combustible (plano 0014)",
+        "DBB doble bloqueo y venteo"
+      ],
+      "burners": [
+        "Z-2502A",
+        "Z-2502B"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/B-2502",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/B-2502"
+    },
+    {
+      "tag_dti": "G-2502A",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0007  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de rehervidor A (circulacion fondos D-2503 hacia B-2502)",
+      "pos_xyz_m": [
+        82.0,
+        0.8,
+        32.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PI-2519",
+        "FT-2504"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2502A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2502A"
+    },
+    {
+      "tag_dti": "G-2502B",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0007  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de rehervidor B (spare)",
+      "pos_xyz_m": [
+        84.5,
+        0.8,
+        32.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.6,
+          0.4
+        ],
+        "height_m": 0.9
+      },
+      "instruments": [
+        "PI-2520"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2502B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2502B"
+    },
+    {
+      "tag_dti": "D-2504",
+      "alias": null,
+      "type": "horizontal_accumulator",
+      "lamina": "2500-1-50-0008",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Acumulador del tope de D-2503 (drenaje cerrado aromaticos/sulfolane)",
+      "pos_xyz_m": [
+        93.0,
+        2.0,
+        30.0
+      ],
+      "elevation_m": 2.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 1.5,
+        "length_m": 4.0
+      },
+      "instruments": [
+        "LT-7606",
+        "PI-2521",
+        "LG-2503",
+        "LAL-2504",
+        "LAH-2504"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/D-2504",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/D-2504"
+    },
+    {
+      "tag_dti": "E-2505A",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0008",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Condensador del tope de D-2503 A",
+      "pos_xyz_m": [
+        89.0,
+        4.0,
+        32.0
+      ],
+      "elevation_m": 4.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.5,
+        "length_m": 2.5
+      },
+      "instruments": [
+        "TI-2516"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/E-2505A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/E-2505A"
+    },
+    {
+      "tag_dti": "E-2505B",
+      "alias": null,
+      "type": "shell_tube_exchanger",
+      "lamina": "2500-1-50-0008",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Condensador del tope de D-2503 B",
+      "pos_xyz_m": [
+        89.0,
+        4.0,
+        35.0
+      ],
+      "elevation_m": 4.0,
+      "geometry": {
+        "primitive": "cylinder_horizontal",
+        "diameter_m": 0.5,
+        "length_m": 2.5
+      },
+      "instruments": [
+        "TI-2517"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/E-2505B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/E-2505B"
+    },
+    {
+      "tag_dti": "G-2503A",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0008  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de reflujo A (API Plan 52, Rev.2 11/04)",
+      "pos_xyz_m": [
+        93.0,
+        0.8,
+        28.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.5,
+          0.4
+        ],
+        "height_m": 0.8
+      },
+      "instruments": [
+        "PI-2522",
+        "FT-2505"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2503A",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2503A"
+    },
+    {
+      "tag_dti": "G-2503B",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0008  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de reflujo B (spare, API Plan 52)",
+      "pos_xyz_m": [
+        95.0,
+        0.8,
+        28.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.5,
+          0.4
+        ],
+        "height_m": 0.8
+      },
+      "instruments": [
+        "PI-2523"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2503B",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2503B"
+    },
+    {
+      "tag_dti": "G-2505",
+      "alias": null,
+      "type": "centrifugal_pump",
+      "lamina": "2500-1-50-0008  +  2500-1-50-0015",
+      "zone": "Z5_FRACCIONAMIENTO",
+      "function": "Bomba de producto",
+      "pos_xyz_m": [
+        95.0,
+        0.8,
+        32.0
+      ],
+      "elevation_m": 0.0,
+      "geometry": {
+        "primitive": "pump_prism",
+        "base_m": [
+          0.5,
+          0.4
+        ],
+        "height_m": 0.8
+      },
+      "instruments": [
+        "PI-2524",
+        "FT-2506"
+      ],
+      "mqtt_topic": "refineria/elpalito/hdt2500/Z5_FRACCIONAMIENTO/G-2505",
+      "mqtt_topic_short": "refineria/elpalito/hdt2500/Z5/G-2505"
+    }
+  ],
+  "pipes": [
+    {
+      "id": "P-2001",
+      "from": "M-2500",
+      "to": "G-2501A",
+      "diameter_in": 4,
+      "schedule": "HP-31X",
+      "service": "carga nafta"
+    },
+    {
+      "id": "P-2002",
+      "from": "G-2501A",
+      "to": "E-2501A",
+      "diameter_in": 4,
+      "schedule": "HP-31X",
+      "service": "carga nafta"
+    },
+    {
+      "id": "P-2003",
+      "from": "E-2501A",
+      "to": "E-2501B",
+      "diameter_in": 6,
+      "schedule": "HP-31X",
+      "service": "carga nafta"
+    },
+    {
+      "id": "P-2004",
+      "from": "E-2501B",
+      "to": "B-2501",
+      "diameter_in": 6,
+      "schedule": "HP-31X",
+      "service": "carga nafta+H2"
+    },
+    {
+      "id": "P-2005",
+      "from": "B-2501",
+      "to": "D-2501",
+      "diameter_in": 20,
+      "schedule": "MH-100#",
+      "service": "carga caliente"
+    },
+    {
+      "id": "P-2006",
+      "from": "D-2501",
+      "to": "E-2502",
+      "diameter_in": 6,
+      "schedule": "HH40",
+      "service": "efluente reactor"
+    },
+    {
+      "id": "P-2007",
+      "from": "E-2502",
+      "to": "D-2502",
+      "diameter_in": 6,
+      "schedule": "HH40",
+      "service": "efluente condensado"
+    },
+    {
+      "id": "P-2008",
+      "from": "D-2502",
+      "to": "D-2503",
+      "diameter_in": 4,
+      "schedule": "HP-31X",
+      "service": "liquido flash HP"
+    },
+    {
+      "id": "P-2009",
+      "from": "D-2503",
+      "to": "G-2504A",
+      "diameter_in": 6,
+      "schedule": "HP-31X",
+      "service": "fondos torre"
+    },
+    {
+      "id": "P-2010",
+      "from": "G-2504A",
+      "to": "E-2504A",
+      "diameter_in": 6,
+      "schedule": "HP-31X",
+      "service": "fondos calientes"
+    },
+    {
+      "id": "P-2011",
+      "from": "G-2502A",
+      "to": "B-2502",
+      "diameter_in": 6,
+      "schedule": "HP-31X",
+      "service": "circulacion rehervidor"
+    },
+    {
+      "id": "P-2012",
+      "from": "B-2502",
+      "to": "D-2503",
+      "diameter_in": 8,
+      "schedule": "HP-31X",
+      "service": "retorno rehervidor"
+    },
+    {
+      "id": "P-reciclo-H2",
+      "from": "D-2502",
+      "to": "D-2506",
+      "diameter_in": 8,
+      "schedule": "HP-31X",
+      "service": "gas reciclo H2"
+    },
+    {
+      "id": "P-2013",
+      "from": "D-2506",
+      "to": "G-2510A",
+      "diameter_in": 8,
+      "schedule": "HP-31X",
+      "service": "succion compresor"
+    },
+    {
+      "id": "P-2014",
+      "from": "G-2510A",
+      "to": "E-2501A",
+      "diameter_in": 8,
+      "schedule": "HP-31X",
+      "service": "descarga H2 reciclo"
+    },
+    {
+      "id": "P-mechurrio-HP",
+      "from": "D-2502",
+      "to": "FLARE",
+      "diameter_in": 24,
+      "schedule": "HP-31X",
+      "service": "cabezal mechurrio HP (car-seal open)"
+    },
+    {
+      "id": "P-mechurrio-P12S",
+      "from": "D-2503",
+      "to": "FLARE",
+      "diameter_in": 8,
+      "schedule": "P12S",
+      "service": "cabezal mechurrio"
+    }
+  ],
+  "control_loops_critical": [
+    {
+      "tag": "PIC-283A/B",
+      "lamina": "2500-1-50-0004",
+      "equipment": "D-2502",
+      "type": "split_range_pressure",
+      "description": "Control de presion del tambor flash HP D-2502. Modo normal: PIC-283A recircula H2 via G-2510. Modo regeneracion: PIC-283B purga a antorcha",
+      "implementation_openplc": "FUNCTION_BLOCK PIC_283_split\n  VAR\n    PV, SP : REAL;\n    OP_A, OP_B : REAL; (* 0-100% *)\n    mode : INT; (* 0=normal, 1=regeneracion *)\n  END_VAR\n  (* PID principal *)\n  PID_NORMAL(PV:=PV, SP:=SP, ...);\n  IF mode = 0 THEN\n    OP_A := PID_NORMAL.OUT; OP_B := 0.0;\n  ELSE\n    OP_A := 0.0; OP_B := PID_NORMAL.OUT;\n  END_IF;\nEND_FUNCTION_BLOCK"
+    },
+    {
+      "tag": "TIC-B2501",
+      "lamina": "2500-1-50-0003",
+      "equipment": "B-2501",
+      "type": "temperature_furnace",
+      "description": "Control de temperatura de salida del horno B-2501 manipulando FCV de gas combustible (FC-5001) con corte S/D",
+      "interlock": "S/D shutdown gas combustible (plano 0014)"
+    },
+    {
+      "tag": "LIC-D2503",
+      "lamina": "2500-1-50-0006",
+      "equipment": "D-2503",
+      "type": "level_bottom_tower",
+      "description": "Control de nivel de fondos de D-2503 manipulando FCV-2504 (G-2504A/B)"
+    },
+    {
+      "tag": "FIC-DMDS",
+      "lamina": "2500-1-50-0002",
+      "equipment": "G-2506",
+      "type": "ratio_injection",
+      "description": "Inyeccion de DMDS en ratio con flujo de carga para mantener azufre en catalizador"
+    }
+  ],
+  "interlocks_S/D": [
+    {
+      "tag": "SD-B2501",
+      "lamina": "2500-1-50-0014",
+      "trigger": "Alta temperatura piel TG-5011 > 850C",
+      "action": "Corte gas combustible B-2501 (XOV-2571)"
+    },
+    {
+      "tag": "SD-B2502",
+      "lamina": "2500-1-50-0014",
+      "trigger": "Alta temperatura piel TG-5012 > 800C",
+      "action": "Corte gas combustible B-2502 (XOV-2572)"
+    },
+    {
+      "tag": "SD-G2510A",
+      "lamina": "2500-1-50-0010",
+      "trigger": "Alta vibracion o alta temperatura cojinete",
+      "action": "Parada G-2510A, arranque G-2510B"
+    },
+    {
+      "tag": "SD-G2510B",
+      "lamina": "2500-1-50-0011",
+      "trigger": "Alta vibracion o alta temperatura cojinete",
+      "action": "Parada G-2510B, arranque G-2510A"
+    }
+  ],
+  "lamina_index": {
+    "2500-1-50-0001": {
+      "title": "Simbologia/Leyenda (FALTANTE - solicitar a archivo)",
+      "status": "missing"
+    },
+    "2500-1-50-0002": {
+      "title": "Alimentacion hacia Reactores",
+      "status": "ok",
+      "equipments": [
+        "M-2500",
+        "G-2501A/B",
+        "G-2506",
+        "G-2507",
+        "D-2505",
+        "E-2501A/B"
+      ]
+    },
+    "2500-1-50-0003": {
+      "title": "Horno de Carga y Reactor",
+      "status": "ok",
+      "equipments": [
+        "B-2501",
+        "D-2501 (R-2501)"
+      ]
+    },
+    "2500-1-50-0004": {
+      "title": "Condensador Efluentes y Flash HP",
+      "status": "ok",
+      "equipments": [
+        "E-2502",
+        "E-2503",
+        "D-2502",
+        "G-2508"
+      ]
+    },
+    "2500-1-50-0005": {
+      "title": "Compresores Gas de Reciclo",
+      "status": "ok",
+      "equipments": [
+        "D-2506",
+        "G-2510A/B",
+        "G-2509",
+        "J-2500"
+      ]
+    },
+    "2500-1-50-0006": {
+      "title": "Torre Despojadora (Stripper)",
+      "status": "ok",
+      "equipments": [
+        "D-2503",
+        "E-2504A/B",
+        "E-2506",
+        "G-2504A/B",
+        "M-2501"
+      ]
+    },
+    "2500-1-50-0007": {
+      "title": "Horno Rehervidor B-2502 (absorbio lamina 0012)",
+      "status": "ok",
+      "equipments": [
+        "B-2502",
+        "G-2502A/B"
+      ]
+    },
+    "2500-1-50-0008": {
+      "title": "Acumulador e Inyeccion Quimica",
+      "status": "ok",
+      "equipments": [
+        "D-2504",
+        "E-2505A/B",
+        "G-2503A/B",
+        "G-2505"
+      ]
+    },
+    "2500-1-50-0009": {
+      "title": "Cabezal de Mechurrio (Flare)",
+      "status": "ok",
+      "equipments": [
+        "cabezales 24in HP-31X y 8in P12S"
+      ]
+    },
+    "2500-1-50-0010": {
+      "title": "Detalles Compresor G-2510A",
+      "status": "ok",
+      "equipments": [
+        "G-2510A"
+      ]
+    },
+    "2500-1-50-0011": {
+      "title": "Detalles Compresor G-2510B",
+      "status": "ok",
+      "equipments": [
+        "G-2510B"
+      ]
+    },
+    "2500-1-50-0012": {
+      "title": "ABSORBIDA en 0007 (Nota 2)",
+      "status": "absorbed"
+    },
+    "2500-1-50-0013": {
+      "title": "Gas Combustible Hornos B-2501/02 (parte 1)",
+      "status": "ok",
+      "equipments": [
+        "tren DBB B-2501"
+      ]
+    },
+    "2500-1-50-0014": {
+      "title": "Gas Combustible Hornos B-2501/02 (parte 2)",
+      "status": "ok",
+      "equipments": [
+        "tren DBB B-2502",
+        "enclavamientos S/D"
+      ]
+    },
+    "2500-1-50-0015": {
+      "title": "Detalles de Bombas (11 detalles)",
+      "status": "ok",
+      "equipments": [
+        "G-2501A/B",
+        "G-2502A/B",
+        "G-2503A/B",
+        "G-2504A/B",
+        "G-2507",
+        "G-2508",
+        "G-2509"
+      ]
+    }
+  }
+}

@@ -1,0 +1,272 @@
+[
+  {
+    "id": "tab_hdt2500",
+    "type": "tab",
+    "label": "HDT-2500: OPC-UA -> MQTT + TimescaleDB",
+    "disabled": false,
+    "info": "Gemelo Digital HDT-2500 - Orquestador Node-RED.\n\nPipeline:\n  1. OpenPLC (OPC-UA opc.tcp://openplc:4840, ns=2)\n  2. Subscribe a 10 tags del MVP (PT-283, PIC-283A/B.OP, TIC-B2501.OP,\n     SD-B2501, XOV-2571, LIC-D2503.OP, LAL-7604, LAH-7604, SIM.ENABLE)\n  3. Normalize + map al contrato {val,unit,quality,alarm,ts}\n  4. Publish a Mosquitto (refineria/elpalito/hdt2500/<ZONA>/<EQ>/<TAG>)\n  5. Insert en TimescaleDB (hipertabla tags_ts)\n  6. Health check cada 60s a refineria/elpalito/hdt2500/SYSTEM/HEALTH\n\nVariables de entorno requeridas:\n  MQTT_USER, MQTT_PWD (broker), PG_PWD (TimescaleDB), NR_ADMIN_PWD (editor)"
+  },
+  {
+    "id": "cfg_mqtt_mosquitto",
+    "type": "mqtt-broker",
+    "name": "Mosquitto HDT-2500",
+    "broker": "mosquitto",
+    "port": "1883",
+    "tls": "",
+    "clientid": "nodered-hdt2500",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "refineria/elpalito/hdt2500/SYSTEM/BIRTH",
+    "birthQos": "1",
+    "birthRetain": false,
+    "birthPayload": "{\"val\":1,\"unit\":\"online\",\"quality\":\"good\",\"alarm\":false,\"ts\":\"1970-01-01T00:00:00Z\"}",
+    "closeTopic": "refineria/elpalito/hdt2500/SYSTEM/LWT",
+    "closeQos": "1",
+    "closeRetain": false,
+    "closePayload": "{\"val\":0,\"unit\":\"offline\",\"quality\":\"bad\",\"alarm\":true,\"ts\":\"1970-01-01T00:00:00Z\"}",
+    "willTopic": "refineria/elpalito/hdt2500/SYSTEM/LWT",
+    "willQos": "1",
+    "willRetain": false,
+    "willPayload": "{\"val\":0,\"unit\":\"offline\",\"quality\":\"bad\",\"alarm\":true,\"ts\":\"1970-01-01T00:00:00Z\"}",
+    "username": "$env(MQTT_USER)",
+    "password": "$env(MQTT_PWD)",
+    "z": 0
+  },
+  {
+    "id": "cfg_pg_timescaledb",
+    "type": "postgre",
+    "name": "TimescaleDB HDT-2500",
+    "host": "timescaledb",
+    "port": "5432",
+    "database": "hdt2500",
+    "user": "hdt",
+    "password": "$env(PG_PWD)",
+    "ssl": false,
+    "z": 0
+  },
+  {
+    "id": "inject_bootstrap",
+    "type": "inject",
+    "name": "Bootstrap OPC-UA Subscriptions",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "3600",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 5,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 120,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "func_build_sub_list"
+      ]
+    ]
+  },
+  {
+    "id": "func_build_sub_list",
+    "type": "function",
+    "name": "Build OPC-UA subscription list",
+    "func": "// =================================================================\n// Build OPC-UA subscription list\n// ----------------------------------------------------------------\n// Genera un array de N mensajes (uno por cada tag del MVP HDT-2500).\n// Cada mensaje lleva msg.topic = nodeId completo (formato ns=2;s=...).\n// Node-RED splitea el array automaticamente y el siguiente nodo\n// (OpcUa-Client con action=subscribe) recibe N mensajes independientes,\n// creando N monitored items sobre la misma subscription OPC-UA.\n//\n// Endpoint: opc.tcp://openplc:4840 (definido en el nodo OpcUa-Client).\n// Namespace: ns=2 (OpenPLC expone todos los tags del HDT-2500 aqui).\n// =================================================================\n\nconst NODE_IDS = [\n    \"ns=2;s=HDT2500.D-2502.PT-283\",        // Presion tambor flash HP D-2502 (psig)\n    \"ns=2;s=HDT2500.D-2502.PIC-283A.OP\",   // Salida controlador PIC-283A split-range (0-100%)\n    \"ns=2;s=HDT2500.D-2502.PIC-283B.OP\",   // Salida controlador PIC-283B split-range (0-100%)\n    \"ns=2;s=HDT2500.B-2501.TIC-B2501.OP\",  // Salida TIC horno B-2501 -> FCV gas comb. (0-100%)\n    \"ns=2;s=HDT2500.B-2501.SD-B2501\",      // Shutdown horno B-2501 (0/1)\n    \"ns=2;s=HDT2500.B-2501.XOV-2571\",      // Valvula on/off XOV-2571 horno B-2501 (0/1)\n    \"ns=2;s=HDT2500.D-2503.LIC-D2503.OP\",  // Salida LIC fondos torre D-2503 (0-100%)\n    \"ns=2;s=HDT2500.D-2503.LAL-7604\",      // Alarma nivel bajo D-2503 (0/1)\n    \"ns=2;s=HDT2500.D-2503.LAH-7604\",      // Alarma nivel alto D-2503 (0/1)\n    \"ns=2;s=HDT2500.SIM.ENABLE\"            // Flag simulador on/off (0/1)\n];\n\n// Mapear cada nodeId a un msg con topic=nodeId y payload vacio.\n// El nodo OpcUa-Client en modo \"subscribe\" usa msg.topic como el\n// nodeId a monitorear; msg.payload no se usa para la suscripcion.\nconst msgs = NODE_IDS.map(function (nodeId) {\n    return { topic: nodeId, payload: \"\" };\n});\n\nnode.log(\"OPC-UA: solicitando suscripcion a \" + msgs.length +\n         \" tags en opc.tcp://openplc:4840 (ns=2)\");\n\n// Devolver como array de un solo elemento que contiene los N mensajes.\n// Node-RED interpreta que cada elemento del array interno es un msg\n// separado sobre la misma salida.\nreturn [msgs];\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 120,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "opcua_subscribe"
+      ]
+    ]
+  },
+  {
+    "id": "opcua_subscribe",
+    "type": "OpcUa-Client",
+    "name": "OPC-UA: Subscribe HDT-2500 tags",
+    "endpoint": "opc.tcp://openplc:4840",
+    "action": "subscribe",
+    "time": "10000",
+    "showStatusActivities": false,
+    "showErrors": true,
+    "x": 670,
+    "y": 120,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "func_normalize"
+      ]
+    ]
+  },
+  {
+    "id": "func_normalize",
+    "type": "function",
+    "name": "Normalize + map tag",
+    "func": "// =================================================================\n// Normalize + map tag  (2 salidas: MQTT | Postgres)\n// ----------------------------------------------------------------\n// Recibe un msg por cada cambio de valor reportado por OpcUa-Client\n// (msg.topic = nodeId completo, msg.payload = valor del tag).\n//\n// Tareas:\n//   1. Lookup del nodeId en TAG_MAP (objeto JS interno).\n//      - Si NO esta: descartar con node.warn() y NO propagar.\n//   2. Extraer el valor numerico (manejar payload objeto o simple,\n//      y booleanos OPC-UA que llegan como true/false).\n//   3. Mapear quality desde el statusCode de OPC-UA (good|bad|uncertain).\n//   4. Calcular alarm = (val > max_alarm) OR (val < min_alarm),\n//      ignorando umbrales null (tags binarios sin alarma por rango).\n//   5. Construir el payload estandar del gemelo:\n//        { val, unit, quality, alarm, ts }\n//   6. Construir el topic MQTT con patron OBLIGATORIO:\n//        refineria/elpalito/hdt2500/<ZONA_COMPLETA>/<EQUIPO>/<TAG>\n//      NO usar formato abreviado (Z1, Z2, ...). Siempre nombre\n//      completo de zona (Z1_BOMBEO, Z3_HORNO_REACTOR, etc.).\n//   7. Emitir 2 mensajes:\n//        Salida 1 -> MQTT out    (msg.topic = topic MQTT, msg.payload = JSON)\n//        Salida 2 -> Postgres    (msg.topic = SQL, msg.payload = [params])\n// =================================================================\n\n// --- TABLA DE MAPEO: nodeId -> metadatos del tag ---\n// Derivada de /home/z/my-project/download/hdt2500_registry.json.\n// Zonas completas (no abreviadas) segun contrato MQTT del gemelo.\n// min_alarm/max_alarm en null => sin umbral (tags binarios de estado).\nconst TAG_MAP = {\n    \"ns=2;s=HDT2500.D-2502.PT-283\": {\n        tag: \"PT-283\",       equipment: \"D-2502\", zone: \"Z4_CONDENSACION_FLASH\",\n        unit: \"psig\",        min_alarm: 0,        max_alarm: 3000\n    },\n    \"ns=2;s=HDT2500.D-2502.PIC-283A.OP\": {\n        tag: \"PIC-283A.OP\",  equipment: \"D-2502\", zone: \"Z4_CONDENSACION_FLASH\",\n        unit: \"%\",           min_alarm: 5,        max_alarm: 95\n    },\n    \"ns=2;s=HDT2500.D-2502.PIC-283B.OP\": {\n        tag: \"PIC-283B.OP\",  equipment: \"D-2502\", zone: \"Z4_CONDENSACION_FLASH\",\n        unit: \"%\",           min_alarm: 5,        max_alarm: 95\n    },\n    \"ns=2;s=HDT2500.B-2501.TIC-B2501.OP\": {\n        tag: \"TIC-B2501.OP\", equipment: \"B-2501\", zone: \"Z3_HORNO_REACTOR\",\n        unit: \"%\",           min_alarm: 5,        max_alarm: 95\n    },\n    \"ns=2;s=HDT2500.B-2501.SD-B2501\": {\n        tag: \"SD-B2501\",     equipment: \"B-2501\", zone: \"Z3_HORNO_REACTOR\",\n        unit: \"binary\",      min_alarm: null,     max_alarm: 0.5     // alarma si shutdown activo (=1)\n    },\n    \"ns=2;s=HDT2500.B-2501.XOV-2571\": {\n        tag: \"XOV-2571\",     equipment: \"B-2501\", zone: \"Z3_HORNO_REACTOR\",\n        unit: \"binary\",      min_alarm: null,     max_alarm: null    // solo estado, sin alarma\n    },\n    \"ns=2;s=HDT2500.D-2503.LIC-D2503.OP\": {\n        tag: \"LIC-D2503.OP\", equipment: \"D-2503\", zone: \"Z5_FRACCIONAMIENTO\",\n        unit: \"%\",           min_alarm: 5,        max_alarm: 95\n    },\n    \"ns=2;s=HDT2500.D-2503.LAL-7604\": {\n        tag: \"LAL-7604\",     equipment: \"D-2503\", zone: \"Z5_FRACCIONAMIENTO\",\n        unit: \"binary\",      min_alarm: null,     max_alarm: 0.5     // alarma si low-level activo\n    },\n    \"ns=2;s=HDT2500.D-2503.LAH-7604\": {\n        tag: \"LAH-7604\",     equipment: \"D-2503\", zone: \"Z5_FRACCIONAMIENTO\",\n        unit: \"binary\",      min_alarm: null,     max_alarm: 0.5     // alarma si high-level activo\n    },\n    \"ns=2;s=HDT2500.SIM.ENABLE\": {\n        tag: \"SIM.ENABLE\",   equipment: \"SIM\",    zone: \"SYSTEM\",\n        unit: \"binary\",      min_alarm: null,     max_alarm: null    // flag de simulacion, sin alarma\n    }\n};\n\n// ----------------------------------------------------------------\n// 1) Lookup del tag\n// ----------------------------------------------------------------\nconst meta = TAG_MAP[msg.topic];\nif (!meta) {\n    // Tag no catalogado: descartar con warning, NO propagar a MQTT/DB.\n    // Esto evita que tags ruido (p.ej. nodes internos de OpenPLC)\n    // contaminen el historian ni el bus MQTT.\n    node.warn(\"OPC-UA tag NO mapeado, descartado: \" + msg.topic);\n    return null;\n}\n\n// ----------------------------------------------------------------\n// 2) Extraer valor numerico\n// ----------------------------------------------------------------\n// El nodo OpcUa-Client puede entregar:\n//   - msg.payload = number | boolean | string  (variant simple)\n//   - msg.payload = { value, dataType, statusCode, ... } (variant objeto)\nlet rawVal = msg.payload;\nif (rawVal !== null && typeof rawVal === \"object\" && \"value\" in rawVal) {\n    rawVal = rawVal.value;\n}\nlet val;\nif (typeof rawVal === \"boolean\") {\n    val = rawVal ? 1 : 0;          // normalizar bool a 0/1\n} else if (typeof rawVal === \"number\") {\n    val = rawVal;\n} else {\n    val = Number(rawVal);          // intentar coercion desde string\n}\nif (!isFinite(val)) {\n    node.warn(\"Valor no numerico para tag \" + meta.tag +\n              \" (nodeId=\" + msg.topic + \"): \" + rawVal);\n    return null;                   // descartar, no propagar\n}\n\n// ----------------------------------------------------------------\n// 3) Mapear quality desde OPC-UA statusCode\n// ----------------------------------------------------------------\n// OPC-UA StatusCodes:  Good=0x00000000, Uncertain>=0x40000000, Bad>=0x80000000\nlet quality = \"good\";\nconst sc = (msg.payload && typeof msg.payload === \"object\")\n         ? msg.payload.statusCode\n         : msg.statusCode;\nif (sc && typeof sc === \"object\" && typeof sc.value === \"number\") {\n    if (sc.value >= 0x80000000)      quality = \"bad\";\n    else if (sc.value >= 0x40000000) quality = \"uncertain\";\n    else                              quality = \"good\";\n} else if (typeof sc === \"string\") {\n    const s = sc.toLowerCase();\n    quality = s.indexOf(\"bad\") >= 0 ? \"bad\"\n            : s.indexOf(\"uncertain\") >= 0 ? \"uncertain\"\n            : \"good\";\n}\n\n// ----------------------------------------------------------------\n// 4) Calcular alarm\n// ----------------------------------------------------------------\n// alarm = true si (max_alarm !== null AND val > max_alarm)\n//         OR  (min_alarm !== null AND val < min_alarm)\n// Umbrales null se ignoran (tags binarios sin rango operativo).\nlet alarm = false;\nif (meta.max_alarm !== null && val > meta.max_alarm) alarm = true;\nif (meta.min_alarm !== null && val < meta.min_alarm) alarm = true;\n\n// ----------------------------------------------------------------\n// 5) Timestamp ISO8601 (UTC con 'Z')\n// ----------------------------------------------------------------\nconst ts = new Date().toISOString();\n\n// ----------------------------------------------------------------\n// 6) Payload estandar del gemelo HDT-2500 (contrato uniforme)\n// ----------------------------------------------------------------\nconst payload = {\n    val: val,\n    unit: meta.unit,\n    quality: quality,\n    alarm: alarm,\n    ts: ts\n};\n\n// Topic MQTT con patron OBLIGATORIO (zona COMPLETA, no abreviada):\n//   refineria/elpalito/hdt2500/<ZONA_COMPLETA>/<EQUIPO>/<TAG>\n// Ej: refineria/elpalito/hdt2500/Z4_CONDENSACION_FLASH/D-2502/PIC-283A.OP\nconst mqttTopic = \"refineria/elpalito/hdt2500/\" +\n                  meta.zone + \"/\" + meta.equipment + \"/\" + meta.tag;\n\n// ----------------------------------------------------------------\n// 7) Emitir 2 mensajes en paralelo\n// ----------------------------------------------------------------\n// Salida 1 (index 0) -> MQTT out\nconst mqttMsg = {\n    topic: mqttTopic,\n    payload: payload\n};\n\n// Salida 2 (index 1) -> Postgres (node-red-contrib-postgres)\n// El nodo Postgres usa msg.topic como SQL y msg.payload como array\n// de parametros posicionales ($1..$6).\nconst sql = \"INSERT INTO tags_ts (ts, tag, val, quality, alarm, raw) \" +\n            \"VALUES ($1, $2, $3, $4, $5, $6)\";\nconst dbMsg = {\n    topic: sql,\n    payload: [\n        ts,                       // $1 ts         (timestamptz)\n        meta.tag,                 // $2 tag        (text, FK -> tags(tag))\n        val,                      // $3 val        (real)\n        quality,                  // $4 quality    (text)\n        alarm,                    // $5 alarm      (boolean)\n        JSON.stringify(payload)   // $6 raw        (jsonb - auditoria completa)\n    ]\n};\n\nreturn [mqttMsg, dbMsg];\n",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 930,
+    "y": 120,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "mqtt_publish"
+      ],
+      [
+        "pg_insert"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt_publish",
+    "type": "mqtt out",
+    "name": "MQTT publish",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "application/json",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "cfg_mqtt_mosquitto",
+    "x": 1180,
+    "y": 80,
+    "z": "tab_hdt2500",
+    "wires": []
+  },
+  {
+    "id": "pg_insert",
+    "type": "postgre",
+    "name": "TimescaleDB insert",
+    "postgre": "cfg_pg_timescaledb",
+    "name2": "tags_ts INSERT",
+    "output": false,
+    "outputs": 0,
+    "x": 1190,
+    "y": 180,
+    "z": "tab_hdt2500",
+    "wires": []
+  },
+  {
+    "id": "catch_errors",
+    "type": "catch",
+    "name": "Catch errors",
+    "scope": [
+      "opcua_subscribe",
+      "func_normalize",
+      "mqtt_publish",
+      "pg_insert"
+    ],
+    "uncaught": false,
+    "x": 150,
+    "y": 280,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "debug_log"
+      ]
+    ]
+  },
+  {
+    "id": "debug_log",
+    "type": "debug",
+    "name": "Log to console",
+    "active": true,
+    "tosidebar": false,
+    "toconsole": true,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 410,
+    "y": 280,
+    "z": "tab_hdt2500",
+    "wires": []
+  },
+  {
+    "id": "inject_health",
+    "type": "inject",
+    "name": "Health check (60s)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 10,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 440,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "func_health"
+      ]
+    ]
+  },
+  {
+    "id": "func_health",
+    "type": "function",
+    "name": "Build health payload",
+    "func": "// =================================================================\n// Build health payload  (heartbeat cada 60s)\n// ----------------------------------------------------------------\n// Publica un mensaje en refineria/elpalito/hdt2500/SYSTEM/HEALTH\n// para que el visor 3D, FUXA y Grafana puedan detectar si el\n// orquestador Node-RED esta vivo (liveness probe via MQTT).\n//\n// Conserva el contrato { val, unit, quality, alarm, ts } en payload.\n// La info diagnostica extra (uptime, memoria) va en el msg top-level\n// (no se publica por MQTT, solo se loguea internamente).\n// =================================================================\n\nconst now = new Date().toISOString();\nconst uptimeS = Math.round(process.uptime());\nconst memMb = Math.round(process.memoryUsage().rss / 1024 / 1024);\n\nnode.log(\"HEALTH heartbeat uptime=\" + uptimeS + \"s rss=\" + memMb + \"MB\");\n\nreturn {\n    topic: \"refineria/elpalito/hdt2500/SYSTEM/HEALTH\",\n    payload: {\n        val: 1,\n        unit: \"heartbeat\",\n        quality: \"good\",\n        alarm: false,\n        ts: now\n    },\n    // campos diagnostico (no viajan por MQTT, solo en el msg Node-RED):\n    source: \"nodered\",\n    uptime_s: uptimeS,\n    rss_mb: memMb\n};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 440,
+    "z": "tab_hdt2500",
+    "wires": [
+      [
+        "mqtt_health"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt_health",
+    "type": "mqtt out",
+    "name": "MQTT health publish",
+    "topic": "refineria/elpalito/hdt2500/SYSTEM/HEALTH",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "application/json",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "cfg_mqtt_mosquitto",
+    "x": 680,
+    "y": 440,
+    "z": "tab_hdt2500",
+    "wires": []
+  }
+]
