@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -96,112 +99,127 @@ fun AiAssistantScreen(
   val isBusy =
     aiState.streamState is AiStreamState.Loading || aiState.streamState is AiStreamState.Streaming
 
-  Column(modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
-    // Header with active context + High Thinking toggle
-    Surface(
-      color = MaterialTheme.colorScheme.surfaceVariant,
-      shape = RoundedCornerShape(12.dp),
-      border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+  BoxWithConstraints(
+    modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)
+  ) {
+    val isCompactHeight = maxHeight < 340.dp
+
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Header with active context + High Thinking toggle
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
       ) {
-        Icon(
-          imageVector = Icons.Filled.AutoAwesome,
-          contentDescription = "Asistente Gemini DTI",
-          tint = ProcessCyan,
-          modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "Ingeniero DTI · ${plantState.currentUnit.code}",
-            style = MaterialTheme.typography.titleMedium,
-          )
-          Text(
-            text =
-              plantState.selectedEquipment?.let { "Equipo activo: ${it.tagDti} (${it.lamina})" }
-                ?: "Sin equipo enfocado (contexto general de unidad)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Filled.Psychology,
-            contentDescription = stringResource(R.string.ai_thinking_label),
-            tint = if (aiState.highThinkingEnabled) PipingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(Modifier.width(4.dp))
-          Text(
-            text = "HIGH",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (aiState.highThinkingEnabled) PipingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.width(6.dp))
-          Switch(
-            checked = aiState.highThinkingEnabled,
-            onCheckedChange = aiViewModel::setHighThinking,
-            modifier = Modifier.testTag("high_thinking_switch"),
-          )
-        }
-
-        IconButton(
-          onClick = aiViewModel::clearChat,
-          modifier = Modifier.size(48.dp).testTag("ai_clear_chat_button"),
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 10.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(
-            imageVector = Icons.Filled.DeleteSweep,
-            contentDescription = stringResource(R.string.ai_clear),
+            imageVector = Icons.Filled.AutoAwesome,
+            contentDescription = "Asistente Gemini DTI",
+            tint = ProcessCyan,
+            modifier = Modifier.size(if (isCompactHeight) 18.dp else 22.dp),
           )
-        }
-      }
-    }
-
-    Spacer(Modifier.height(6.dp))
-
-    // Quick Prompt Suggestions
-    val quickPrompts =
-      if (plantState.currentUnit == PlantUnit.ALK_6800) {
-        listOf(
-          "Analiza relación ácido/HC y control de interfase en D-6807 / D-6808",
-          "Explica el cabezal 30\" R 1804 A car-seal open hacia el lavador D-6824",
-          "¿Cómo opera la Torre Despojadora de Isobutano D-6810 (lámina 0009)?",
-        )
-      } else {
-        listOf(
-          "Explica el lazo split-range PIC-283A/B en D-2502 (Normal vs Regeneración)",
-          "Verifica calibración térmica de B-2501, D-2501 y D-2503",
-          "¿Qué dispara el enclavamiento SD-B2501 y cómo se aísla IEC 62443?",
-        )
-      }
-
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      quickPrompts.forEachIndexed { idx, prompt ->
-        AssistChip(
-          onClick = {
-            if (!isBusy) {
-              aiViewModel.sendMessage(
-                userPrompt = prompt,
-                unit = plantState.currentUnit,
-                selectedEquipment = plantState.selectedEquipment,
-                telemetry = plantState.telemetry,
+          Spacer(Modifier.width(8.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Ingeniero DTI · ${plantState.currentUnit.code}",
+              style =
+                if (isCompactHeight) MaterialTheme.typography.titleSmall
+                else MaterialTheme.typography.titleMedium,
+              maxLines = 1,
+            )
+            if (!isCompactHeight) {
+              Text(
+                text =
+                  plantState.selectedEquipment?.let { "Equipo activo: ${it.tagDti} (${it.lamina})" }
+                    ?: "Sin equipo enfocado (contexto general)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
               )
             }
-          },
-          label = { Text(prompt, style = MaterialTheme.typography.labelSmall) },
-          modifier = Modifier.testTag("ai_quick_prompt_$idx"),
-        )
-      }
-    }
+          }
 
-    Spacer(Modifier.height(6.dp))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Filled.Psychology,
+              contentDescription = stringResource(R.string.ai_thinking_label),
+              tint = if (aiState.highThinkingEnabled) PipingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+              text = "HIGH",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (aiState.highThinkingEnabled) PipingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(4.dp))
+            Switch(
+              checked = aiState.highThinkingEnabled,
+              onCheckedChange = aiViewModel::setHighThinking,
+              modifier = Modifier.testTag("high_thinking_switch"),
+            )
+          }
+
+          IconButton(
+            onClick = aiViewModel::clearChat,
+            modifier = Modifier.requiredSize(44.dp).testTag("ai_clear_chat_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.DeleteSweep,
+              contentDescription = stringResource(R.string.ai_clear),
+            )
+          }
+        }
+      }
+
+      if (!isCompactHeight) {
+        Spacer(Modifier.height(6.dp))
+
+        // Quick Prompt Suggestions
+        val quickPrompts =
+          if (plantState.currentUnit == PlantUnit.ALK_6800) {
+            listOf(
+              "Analiza relación ácido/HC y control de interfase en D-6807 / D-6808",
+              "Explica el cabezal 30\" R 1804 A car-seal open hacia el lavador D-6824",
+              "¿Cómo opera la Torre Despojadora de Isobutano D-6810 (lámina 0009)?",
+            )
+          } else {
+            listOf(
+              "Explica el lazo split-range PIC-283A/B en D-2502 (Normal vs Regeneración)",
+              "Verifica calibración térmica de B-2501, D-2501 y D-2503",
+              "¿Qué dispara el enclavamiento SD-B2501 y cómo se aísla IEC 62443?",
+            )
+          }
+
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          quickPrompts.forEachIndexed { idx, prompt ->
+            AssistChip(
+              onClick = {
+                if (!isBusy) {
+                  aiViewModel.sendMessage(
+                    userPrompt = prompt,
+                    unit = plantState.currentUnit,
+                    selectedEquipment = plantState.selectedEquipment,
+                    telemetry = plantState.telemetry,
+                  )
+                }
+              },
+              label = { Text(prompt, style = MaterialTheme.typography.labelSmall) },
+              modifier = Modifier.testTag("ai_quick_prompt_$idx"),
+            )
+          }
+        }
+      }
+
+      Spacer(Modifier.height(4.dp))
 
     // Conversation Thread
     LazyColumn(
@@ -302,9 +320,13 @@ fun AiAssistantScreen(
       OutlinedTextField(
         value = inputText,
         onValueChange = { inputText = it },
-        placeholder = { Text(stringResource(R.string.ai_input_hint)) },
-        maxLines = 3,
-        modifier = Modifier.weight(1f).testTag("ai_prompt_input"),
+        placeholder = { Text(stringResource(R.string.ai_input_hint), maxLines = 1) },
+        singleLine = isCompactHeight,
+        maxLines = if (isCompactHeight) 1 else 3,
+        modifier =
+          Modifier.weight(1f)
+            .heightIn(min = 48.dp, max = if (isCompactHeight) 56.dp else 112.dp)
+            .testTag("ai_prompt_input"),
       )
       FilledIconButton(
         onClick = {
@@ -321,13 +343,14 @@ fun AiAssistantScreen(
         },
         enabled = !isBusy && inputText.isNotBlank(),
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = ProcessCyan),
-        modifier = Modifier.size(52.dp).testTag("ai_send_button"),
+        modifier = Modifier.requiredSize(48.dp).testTag("ai_send_button"),
       ) {
         Icon(
           imageVector = Icons.AutoMirrored.Filled.Send,
           contentDescription = stringResource(R.string.ai_send),
         )
       }
+    }
     }
   }
 }

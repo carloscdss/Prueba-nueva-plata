@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +39,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Videocam
@@ -109,6 +112,7 @@ fun Viewer3DScreen(
   var showRotationBanner by rememberSaveable { mutableStateOf(true) }
   var showLayersBar by rememberSaveable { mutableStateOf(false) }
   var showInspector by rememberSaveable { mutableStateOf(true) }
+  var showJoystick by rememberSaveable { mutableStateOf(true) }
 
   // Synchronize WebView when state updates
   LaunchedEffect(uiState.currentUnit, isSceneReady, webViewRef) {
@@ -135,6 +139,13 @@ fun Viewer3DScreen(
         "window.Plant3D?.setLayerVisibility(${l.showPipes}, ${l.showLabels}, ${l.showRacks}, ${l.showFlow});",
         null,
       )
+    }
+  }
+
+  LaunchedEffect(showJoystick, isSceneReady, webViewRef) {
+    val wv = webViewRef ?: return@LaunchedEffect
+    if (isSceneReady) {
+      wv.evaluateJavascript("window.Plant3D?.setJoystickVisible($showJoystick);", null)
     }
   }
 
@@ -181,8 +192,18 @@ fun Viewer3DScreen(
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val isLandscapeWide = maxWidth >= 600.dp
 
+    LaunchedEffect(isLandscapeWide, showInspector, uiState.selectedEquipment, isSceneReady, webViewRef) {
+      val wv = webViewRef ?: return@LaunchedEffect
+      if (isSceneReady) {
+        val clearancePx =
+          if (!isLandscapeWide && showInspector && uiState.selectedEquipment != null) 264 else 14
+        wv.evaluateJavascript("window.Plant3D?.setBottomClearance($clearancePx);", null)
+      }
+    }
+
     if (isLandscapeWide) {
-      // Wide / Landscape Control Room Split View
+      // Wide / Landscape Control Room Split View (collapsible inspector for full-width 3D view)
+      val inspectorWidth = (maxWidth * 0.36f).coerceIn(248.dp, 296.dp)
       Row(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
           Plant3DWebView(
@@ -203,7 +224,9 @@ fun Viewer3DScreen(
           ViewerTopHud(
             uiState = uiState,
             showLayersBar = showLayersBar,
+            showJoystick = showJoystick,
             onToggleLayersBar = { showLayersBar = !showLayersBar },
+            onToggleJoystick = { showJoystick = !showJoystick },
             onSwitchUnit = { viewModel.loadUnit(it) },
             onSelectZone = { viewModel.selectZone(it) },
             onCameraPreset = { preset ->
@@ -219,25 +242,39 @@ fun Viewer3DScreen(
               else viewModel.openMqttDialog(true)
             },
             onToggleAlarm = viewModel::toggleForcedAlarm,
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
           )
+
+          if (!showInspector && uiState.selectedEquipment != null) {
+            Button(
+              onClick = { showInspector = true },
+              modifier =
+                Modifier.align(Alignment.BottomEnd)
+                  .padding(14.dp)
+                  .testTag("reopen_inspector_button"),
+            ) {
+              Text("${uiState.selectedEquipment.tagDti} · Inspector", maxLines = 1)
+            }
+          }
         }
 
-        // Right Control-Room Inspector Pane
-        Surface(
-          modifier = Modifier.width(340.dp).fillMaxHeight(),
-          color = MaterialTheme.colorScheme.surface,
-          tonalElevation = 2.dp,
-        ) {
-          EquipmentInspectorPanel(
-            uiState = uiState,
-            onSwitchSimMode = viewModel::setSimulationMode,
-            onFocusIn3D = { tag ->
-              webViewRef?.evaluateJavascript("window.Plant3D?.focusEquipment(${JSONObject.quote(tag)});", null)
-            },
-            onAskGemini = onAskGeminiAboutEquipment,
-            onClose = null,
-          )
+        if (showInspector && uiState.selectedEquipment != null) {
+          // Right Collapsible Control-Room Inspector Pane
+          Surface(
+            modifier = Modifier.width(inspectorWidth).fillMaxHeight(),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+          ) {
+            EquipmentInspectorPanel(
+              uiState = uiState,
+              onSwitchSimMode = viewModel::setSimulationMode,
+              onFocusIn3D = { tag ->
+                webViewRef?.evaluateJavascript("window.Plant3D?.focusEquipment(${JSONObject.quote(tag)});", null)
+              },
+              onAskGemini = onAskGeminiAboutEquipment,
+              onClose = { showInspector = false },
+            )
+          }
         }
       }
     } else {
@@ -259,13 +296,15 @@ fun Viewer3DScreen(
         )
 
         Column(
-          modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(10.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           ViewerTopHud(
             uiState = uiState,
             showLayersBar = showLayersBar,
+            showJoystick = showJoystick,
             onToggleLayersBar = { showLayersBar = !showLayersBar },
+            onToggleJoystick = { showJoystick = !showJoystick },
             onSwitchUnit = { viewModel.loadUnit(it) },
             onSelectZone = { viewModel.selectZone(it) },
             onCameraPreset = { preset ->
@@ -283,31 +322,32 @@ fun Viewer3DScreen(
             onToggleAlarm = viewModel::toggleForcedAlarm,
           )
 
-          AnimatedVisibility(visible = showRotationBanner) {
+          AnimatedVisibility(visible = showRotationBanner && !showLayersBar) {
             Surface(
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.90f),
               shape = RoundedCornerShape(10.dp),
               border = androidx.compose.foundation.BorderStroke(1.dp, ProcessCyan.copy(alpha = 0.45f)),
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Icon(
                   imageVector = Icons.Filled.ScreenRotation,
                   contentDescription = stringResource(R.string.hint_landscape_mode),
                   tint = ProcessCyan,
-                  modifier = Modifier.size(18.dp),
+                  modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                   text = stringResource(R.string.hint_landscape_mode),
                   style = MaterialTheme.typography.bodySmall,
                   modifier = Modifier.weight(1f),
+                  maxLines = 2,
                 )
                 IconButton(
                   onClick = { showRotationBanner = false },
-                  modifier = Modifier.size(36.dp).testTag("dismiss_rotation_hint_button"),
+                  modifier = Modifier.size(34.dp).testTag("dismiss_rotation_hint_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Filled.Close,
@@ -325,8 +365,8 @@ fun Viewer3DScreen(
             modifier =
               Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = 285.dp)
-                .padding(10.dp),
+                .heightIn(max = 248.dp)
+                .padding(8.dp),
             colors =
               CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
@@ -352,10 +392,10 @@ fun Viewer3DScreen(
             onClick = { showInspector = true },
             modifier =
               Modifier.align(Alignment.BottomEnd)
-                .padding(16.dp)
+                .padding(14.dp)
                 .testTag("reopen_inspector_button"),
           ) {
-            Text(uiState.selectedEquipment.tagDti)
+            Text(uiState.selectedEquipment.tagDti, maxLines = 1)
           }
         }
       }
@@ -530,7 +570,9 @@ private fun Plant3DWebView(
 private fun ViewerTopHud(
   uiState: PlantTwinUiState,
   showLayersBar: Boolean,
+  showJoystick: Boolean,
   onToggleLayersBar: () -> Unit,
+  onToggleJoystick: () -> Unit,
   onSwitchUnit: (PlantUnit) -> Unit,
   onSelectZone: (String?) -> Unit,
   onCameraPreset: (String) -> Unit,
@@ -542,11 +584,11 @@ private fun ViewerTopHud(
   onToggleAlarm: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    // Unit Switcher + Status Actions Row
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    // Unit Switcher + Compact Controls Row
     Row(
       modifier = Modifier.horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       PlantUnit.entries.forEach { unit ->
@@ -556,34 +598,44 @@ private fun ViewerTopHud(
           onClick = { onSwitchUnit(unit) },
           label = {
             Text(
-              text = if (unit == PlantUnit.ALK_6800) stringResource(R.string.unit_alk6800) else stringResource(R.string.unit_hdt2500),
+              text = unit.code,
               style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
             )
           },
           modifier = Modifier.testTag("unit_chip_${unit.name.lowercase()}"),
         )
       }
 
-      // MQTT Live Status Button
-      val mqttConnected = uiState.mqttState == MqttConnectionState.CONNECTED
+      // Toggle Camera/Layer Bar
       FilterChip(
-        selected = mqttConnected,
-        onClick = onOpenMqtt,
+        selected = showLayersBar,
+        onClick = onToggleLayersBar,
         leadingIcon = {
           Icon(
-            imageVector = Icons.Filled.Sensors,
-            contentDescription = "Estado MQTT",
-            tint = if (mqttConnected) PumpEmerald else ProcessCyan,
+            imageVector = Icons.Filled.Layers,
+            contentDescription = "Capas y cámaras",
             modifier = Modifier.size(16.dp),
           )
         },
-        label = {
-          Text(
-            text = if (mqttConnected) "MQTT LIVE" else "Demo / MQTT",
-            style = MaterialTheme.typography.labelMedium,
+        label = { Text("Vistas", style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+        modifier = Modifier.testTag("layers_toggle_chip"),
+      )
+
+      // Joystick Toggle Chip
+      FilterChip(
+        selected = showJoystick,
+        onClick = onToggleJoystick,
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Filled.OpenWith,
+            contentDescription = "Joystick 3D",
+            tint = if (showJoystick) ProcessCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
           )
         },
-        modifier = Modifier.testTag("mqtt_toggle_chip"),
+        label = { Text("Joystick", style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+        modifier = Modifier.testTag("joystick_toggle_chip"),
       )
 
       // Inject Alarm Button
@@ -606,64 +658,87 @@ private fun ViewerTopHud(
           ),
         label = {
           Text(
-            text =
-              if (hasAlarm) stringResource(R.string.action_clear_alarm)
-              else stringResource(R.string.action_inject_alarm),
+            text = if (hasAlarm) "Limpiar" else "Alarma",
             style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
           )
         },
         modifier = Modifier.testTag("inject_alarm_chip"),
       )
 
-      // Toggle Camera/Layer Bar
+      // MQTT Live Status Button
+      val mqttConnected = uiState.mqttState == MqttConnectionState.CONNECTED
       FilterChip(
-        selected = showLayersBar,
-        onClick = onToggleLayersBar,
+        selected = mqttConnected,
+        onClick = onOpenMqtt,
         leadingIcon = {
           Icon(
-            imageVector = Icons.Filled.Layers,
-            contentDescription = "Capas y cámaras",
+            imageVector = Icons.Filled.Sensors,
+            contentDescription = "Estado MQTT",
+            tint = if (mqttConnected) PumpEmerald else ProcessCyan,
             modifier = Modifier.size(16.dp),
           )
         },
-        label = { Text("Vistas / Capas", style = MaterialTheme.typography.labelMedium) },
-        modifier = Modifier.testTag("layers_toggle_chip"),
+        label = {
+          Text(
+            text = if (mqttConnected) "MQTT LIVE" else "MQTT",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+          )
+        },
+        modifier = Modifier.testTag("mqtt_toggle_chip"),
       )
     }
 
-    // Expandable Zones + Camera Presets + Layers Row
+    // Compact Expandable Zones + Camera Presets + Layers Card
     AnimatedVisibility(visible = showLayersBar) {
       Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
         shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        modifier = Modifier.heightIn(max = 172.dp),
       ) {
         Column(
-          modifier = Modifier.padding(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(
-              imageVector = Icons.Filled.Videocam,
-              contentDescription = "Cámara",
-              tint = ProcessCyan,
-              modifier = Modifier.size(16.dp),
-            )
-            listOf(
-              "isometric" to "Isométrica",
-              "top" to "Planta 2D",
-              "rack" to "Rack E-O",
-              "south" to "Vista Sur",
-            ).forEach { (key, label) ->
-              FilterChip(
-                selected = uiState.cameraPreset == key,
-                onClick = { onCameraPreset(key) },
-                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("camera_preset_$key"),
+            Row(
+              modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Videocam,
+                contentDescription = "Cámara",
+                tint = ProcessCyan,
+                modifier = Modifier.size(16.dp),
+              )
+              listOf(
+                "isometric" to "Isométrica",
+                "top" to "Planta 2D",
+                "rack" to "Rack E-O",
+                "south" to "Vista Sur",
+              ).forEach { (key, label) ->
+                FilterChip(
+                  selected = uiState.cameraPreset == key,
+                  onClick = { onCameraPreset(key) },
+                  label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                  modifier = Modifier.testTag("camera_preset_$key"),
+                )
+              }
+            }
+            IconButton(
+              onClick = onToggleLayersBar,
+              modifier = Modifier.size(32.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Cerrar panel de vistas",
+                modifier = Modifier.size(16.dp),
               )
             }
           }
@@ -698,7 +773,6 @@ private fun ViewerTopHud(
             )
           }
 
-          // Zone selector
           val zones = uiState.registry?.zones.orEmpty()
           if (zones.isNotEmpty()) {
             Row(
@@ -708,7 +782,7 @@ private fun ViewerTopHud(
               FilterChip(
                 selected = uiState.selectedZoneId == null,
                 onClick = { onSelectZone(null) },
-                label = { Text("Todas las zonas", style = MaterialTheme.typography.labelSmall) },
+                label = { Text("Todas", style = MaterialTheme.typography.labelSmall) },
                 modifier = Modifier.testTag("zone_filter_all"),
               )
               zones.forEach { z ->
@@ -717,8 +791,9 @@ private fun ViewerTopHud(
                   onClick = { onSelectZone(z.id) },
                   label = {
                     Text(
-                      z.id.substringBefore('_') + " " + z.id.substringAfter('_').take(10),
+                      formatZoneChipLabel(z.id),
                       style = MaterialTheme.typography.labelSmall,
+                      maxLines = 1,
                     )
                   },
                   modifier = Modifier.testTag("zone_filter_${z.id}"),
@@ -731,6 +806,36 @@ private fun ViewerTopHud(
     }
   }
 }
+
+private fun formatZoneChipLabel(zoneId: String): String =
+  when (zoneId) {
+    "Z1_ALMACENAMIENTO_ACIDO" -> "Z1 Almacén HF"
+    "Z2_REACCION_TREN_A" -> "Z2 Tren A"
+    "Z3_REACCION_TREN_B" -> "Z3 Tren B"
+    "Z4_REGEN_ACIDO_KOH" -> "Z4 Regen/KOH"
+    "Z5_DESPOJADOR_IC4" -> "Z5 Despoj. iC4"
+    "Z6_DEPROPANIZADORA" -> "Z6 Deprop."
+    "Z7_NEUTRALIZACION_ALIVIO" -> "Z7 Alivio"
+    "Z8_SERVICIOS_PURGA" -> "Z8 Servicios"
+    "Z1_CARGA_BOMBAS" -> "Z1 Carga"
+    "Z2_PRECALENTAMIENTO" -> "Z2 Precalent."
+    "Z3_HORNO_REACTOR" -> "Z3 Reactor"
+    "Z4_CONDENSACION_FLASH" -> "Z4 Flash HP"
+    "Z5_RECICLO_H2" -> "Z5 Reciclo H2"
+    "Z6_DESPOJADORA_REHERVIDOR" -> "Z6 Despojadora"
+    "Z7_ESTABILIZACION_NAFTA" -> "Z7 Estabiliz."
+    "Z8_ALIVIO_ANTORCHA" -> "Z8 Antorcha"
+    else -> {
+      val prefix = zoneId.substringBefore('_')
+      val body =
+        zoneId.substringAfter('_', "")
+          .replace('_', ' ')
+          .lowercase()
+          .replaceFirstChar { it.uppercase() }
+          .take(12)
+      if (body.isBlank()) prefix else "$prefix $body"
+    }
+  }
 
 @Composable
 private fun EquipmentInspectorPanel(
@@ -756,183 +861,205 @@ private fun EquipmentInspectorPanel(
     uiState.forcedAlarmEquipment == eq.tagDti ||
       eq.instruments.any { uiState.telemetry[it]?.alarm == true }
 
-  LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(14.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier =
-            Modifier.size(10.dp)
-              .clip(CircleShape)
-              .background(if (isAlarmEq) AlarmRed else PumpEmerald)
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = eq.tagDti,
-              style = MaterialTheme.typography.titleLarge,
-              fontFamily = MonoFontFamily,
-              color = if (isAlarmEq) AlarmRed else ProcessCyan,
-            )
-            if (!eq.alias.isNullOrBlank()) {
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = "(${eq.alias})",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          Text(
-            text = "Lámina ${eq.lamina} · ${eq.zone}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        if (onClose != null) {
-          IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Filled.Close, contentDescription = "Ocultar inspector")
-          }
-        }
-      }
-    }
-
-    item {
-      Text(
-        text = eq.function,
-        style = MaterialTheme.typography.bodyMedium,
-      )
-    }
-
-    // HDT-2500 Split-range PIC-283A/B toggle when inspecting D-2502 or HDT-2500
-    if (uiState.currentUnit == PlantUnit.HDT_2500 &&
-      uiState.mqttState != MqttConnectionState.CONNECTED
+  Column(modifier = Modifier.fillMaxSize()) {
+    // Pinned Inspector Header
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      item {
-        Surface(
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          shape = RoundedCornerShape(10.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text("Lazo PIC-283A/B:", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              FilterChip(
-                selected = uiState.simulationMode == SimulationMode.DEMO_NORMAL,
-                onClick = { onSwitchSimMode(SimulationMode.DEMO_NORMAL) },
-                label = { Text("Normal", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("pic283_normal_chip"),
-              )
-              FilterChip(
-                selected = uiState.simulationMode == SimulationMode.DEMO_REGEN,
-                onClick = { onSwitchSimMode(SimulationMode.DEMO_REGEN) },
-                label = { Text("Regen.", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("pic283_regen_chip"),
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // Car-Seal Open safety note if applicable
-    val relatedPipes =
-      uiState.registry?.pipes.orEmpty().filter {
-        it.from.equals(eq.tagDti, true) || it.to.equals(eq.tagDti, true)
-      }
-    val hasCso = relatedPipes.any { it.isCarSealOpen }
-    if (hasCso) {
-      item {
-        Surface(
-          color = PipingAmber.copy(alpha = 0.16f),
-          shape = RoundedCornerShape(10.dp),
-          border = androidx.compose.foundation.BorderStroke(1.dp, PipingAmber.copy(alpha = 0.55f)),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Lock,
-              contentDescription = "Car-Seal Open",
-              tint = PipingAmber,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
+      Box(
+        modifier =
+          Modifier.size(10.dp)
+            .clip(CircleShape)
+            .background(if (isAlarmEq) AlarmRed else PumpEmerald)
+      )
+      Spacer(Modifier.width(8.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = eq.tagDti,
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            color = if (isAlarmEq) AlarmRed else ProcessCyan,
+            maxLines = 1,
+          )
+          if (!eq.alias.isNullOrBlank()) {
+            Spacer(Modifier.width(6.dp))
             Text(
-              text = "Conectado a cabezal de alivio con válvulas Car-Seal Open (CSO).",
+              text = "(${eq.alias})",
               style = MaterialTheme.typography.bodySmall,
-              color = PipingAmber,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
-      }
-    }
-
-    // Telemetry Table
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
         Text(
-          text = "Instrumentos & Telemetría (${eq.instruments.size})",
-          style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-          text = uiState.mqttStatusDetail,
+          text = "Lámina ${eq.lamina} · ${formatZoneChipLabel(eq.zone)}",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
       }
-    }
-
-    items(eq.instruments, key = { it }) { tag ->
-      val tv = uiState.telemetry[tag]
-      TelemetryRow(tag = tag, telemetry = tv)
-    }
-
-    item {
-      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-      Spacer(Modifier.height(6.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedButton(
-          onClick = { onFocusIn3D(eq.tagDti) },
-          modifier = Modifier.weight(1f).testTag("focus_equipment_3d_button"),
-        ) {
-          Text("Enfocar 3D", maxLines = 1)
-        }
-        Button(
-          onClick = onAskGemini,
-          modifier = Modifier.weight(1f).testTag("ask_gemini_equipment_button"),
-          colors = ButtonDefaults.buttonColors(containerColor = ProcessCyan),
-        ) {
+      if (onClose != null) {
+        IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
           Icon(
-            imageVector = Icons.Filled.AutoAwesome,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Ocultar inspector",
+            modifier = Modifier.size(18.dp),
           )
-          Spacer(Modifier.width(6.dp))
-          Text(stringResource(R.string.action_ask_gemini), maxLines = 1)
         }
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+    // Scrollable Telemetry & Info Body
+    LazyColumn(
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      item {
+        Text(
+          text = eq.function,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      // HDT-2500 Split-range PIC-283A/B toggle
+      if (uiState.currentUnit == PlantUnit.HDT_2500 &&
+        uiState.mqttState != MqttConnectionState.CONNECTED
+      ) {
+        item {
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text("PIC-283A/B:", style = MaterialTheme.typography.labelSmall)
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                  selected = uiState.simulationMode == SimulationMode.DEMO_NORMAL,
+                  onClick = { onSwitchSimMode(SimulationMode.DEMO_NORMAL) },
+                  label = { Text("Normal", style = MaterialTheme.typography.labelSmall) },
+                  modifier = Modifier.testTag("pic283_normal_chip"),
+                )
+                FilterChip(
+                  selected = uiState.simulationMode == SimulationMode.DEMO_REGEN,
+                  onClick = { onSwitchSimMode(SimulationMode.DEMO_REGEN) },
+                  label = { Text("Regen.", style = MaterialTheme.typography.labelSmall) },
+                  modifier = Modifier.testTag("pic283_regen_chip"),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Car-Seal Open safety note if applicable
+      val relatedPipes =
+        uiState.registry?.pipes.orEmpty().filter {
+          it.from.equals(eq.tagDti, true) || it.to.equals(eq.tagDti, true)
+        }
+      val hasCso = relatedPipes.any { it.isCarSealOpen }
+      if (hasCso) {
+        item {
+          Surface(
+            color = PipingAmber.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(10.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, PipingAmber.copy(alpha = 0.55f)),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "Car-Seal Open",
+                tint = PipingAmber,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = "Conectado a cabezal con válvulas Car-Seal Open (CSO).",
+                style = MaterialTheme.typography.bodySmall,
+                color = PipingAmber,
+              )
+            }
+          }
+        }
+      }
+
+      // Telemetry Table Header (with clean spacing so badge never collides with title)
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Telemetría (${eq.instruments.size})",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = uiState.mqttStatusDetail,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      items(eq.instruments, key = { it }) { tag ->
+        val tv = uiState.telemetry[tag]
+        TelemetryRow(tag = tag, telemetry = tv)
+      }
+    }
+
+    // Pinned Bottom Action Bar (always visible without scrolling)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      OutlinedButton(
+        onClick = { onFocusIn3D(eq.tagDti) },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.weight(1f).testTag("focus_equipment_3d_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.MyLocation,
+          contentDescription = null,
+          modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text("Enfocar 3D", maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      Button(
+        onClick = onAskGemini,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.weight(1f).testTag("ask_gemini_equipment_button"),
+        colors = ButtonDefaults.buttonColors(containerColor = ProcessCyan),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.AutoAwesome,
+          contentDescription = null,
+          modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text("Gemini IA", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
   }

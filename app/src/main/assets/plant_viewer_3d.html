@@ -27,11 +27,113 @@
       height: 100%;
       outline: none;
     }
+    #joy-hud {
+      position: absolute;
+      left: 12px;
+      bottom: var(--joy-bottom, 16px);
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      z-index: 25;
+      pointer-events: none;
+      transition: bottom 0.18s ease-out, opacity 0.18s ease-out;
+    }
+    #joy-hud.hidden {
+      opacity: 0;
+      pointer-events: none;
+      visibility: hidden;
+    }
+    #joy-pad {
+      position: relative;
+      width: 94px;
+      height: 94px;
+      border-radius: 50%;
+      background: radial-gradient(circle at center, rgba(15, 28, 43, 0.72) 0%, rgba(8, 16, 26, 0.86) 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.52);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 0 14px rgba(56, 189, 248, 0.12);
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #joy-pad::before {
+      content: "";
+      position: absolute;
+      inset: 18px;
+      border-radius: 50%;
+      border: 1px dashed rgba(56, 189, 248, 0.28);
+      pointer-events: none;
+    }
+    #joy-label {
+      position: absolute;
+      bottom: 6px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      color: rgba(148, 163, 184, 0.75);
+      pointer-events: none;
+    }
+    #joy-knob {
+      position: absolute;
+      width: 38px;
+      height: 38px;
+      left: 50%;
+      top: 50%;
+      margin-left: -19px;
+      margin-top: -19px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #7dd3fc 0%, #0284c7 85%);
+      border: 1.5px solid rgba(224, 242, 254, 0.85);
+      box-shadow: 0 2px 10px rgba(2, 132, 199, 0.6);
+      pointer-events: none;
+      transform: translate3d(0px, 0px, 0px);
+    }
+    #joy-actions {
+      display: grid;
+      grid-template-columns: repeat(2, 36px);
+      gap: 6px;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .joy-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(11, 22, 35, 0.82);
+      color: #e0f2fe;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .joy-btn:active, .joy-btn.active {
+      background: rgba(2, 132, 199, 0.75);
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
   </style>
   <script src="./js/mqtt.min.js"></script>
 </head>
 <body>
 <div id="canvas-container"></div>
+<div id="joy-hud" aria-label="Controles de movimiento 3D">
+  <div id="joy-pad">
+    <div id="joy-label">MOVER</div>
+    <div id="joy-knob"></div>
+  </div>
+  <div id="joy-actions">
+    <button class="joy-btn" id="btn-elev-up" title="Subir cámara">▲</button>
+    <button class="joy-btn" id="btn-zoom-in" title="Acercar">＋</button>
+    <button class="joy-btn" id="btn-elev-down" title="Bajar cámara">▼</button>
+    <button class="joy-btn" id="btn-zoom-out" title="Alejar">－</button>
+  </div>
+</div>
 
 <script type="module">
 import * as THREE from './js/three.module.min.js';
@@ -175,6 +277,8 @@ function startCanvas2DFallback(reason) {
     setSimulationState: (_, a) => { forcedAlarm = a; draw(); },
     connectMqtt: () => {},
     disconnectMqtt: () => {},
+    setJoystickVisible: () => {},
+    setBottomClearance: () => {},
   };
   load('ALK_6800');
 }
@@ -232,11 +336,95 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
+controls.rotateSpeed = 0.78;
+controls.panSpeed = 0.95;
+controls.zoomSpeed = 1.1;
+controls.screenSpacePanning = false;
 controls.maxPolarAngle = Math.PI / 2 - 0.03; // Never clip under ground
-controls.minDistance = 6;
-controls.maxDistance = 190;
+controls.minDistance = 5;
+controls.maxDistance = 195;
 controls.target.set(55, 3, 24);
 controls.update();
+
+// Virtual Joystick & Elevator/Zoom State
+const joyHud = document.getElementById('joy-hud');
+const joyPad = document.getElementById('joy-pad');
+const joyKnob = document.getElementById('joy-knob');
+const joyState = { x: 0, y: 0, elev: 0, zoom: 0, pointerId: null };
+const JOY_MAX_RADIUS = 28;
+
+function resetJoystickKnob() {
+  joyState.x = 0;
+  joyState.y = 0;
+  joyState.pointerId = null;
+  if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+}
+
+if (joyPad) {
+  const updateJoyFromEvent = (e) => {
+    const rect = joyPad.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_RADIUS) {
+      dx = (dx / dist) * JOY_MAX_RADIUS;
+      dy = (dy / dist) * JOY_MAX_RADIUS;
+    }
+    joyState.x = dx / JOY_MAX_RADIUS;
+    joyState.y = dy / JOY_MAX_RADIUS;
+    cameraFly = null;
+    if (joyKnob) joyKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+  };
+
+  joyPad.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    joyState.pointerId = e.pointerId;
+    try { joyPad.setPointerCapture(e.pointerId); } catch (_) {}
+    updateJoyFromEvent(e);
+  });
+  joyPad.addEventListener('pointermove', (e) => {
+    if (joyState.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    updateJoyFromEvent(e);
+  });
+  const endJoy = (e) => {
+    if (joyState.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    resetJoystickKnob();
+  };
+  joyPad.addEventListener('pointerup', endJoy);
+  joyPad.addEventListener('pointercancel', endJoy);
+}
+
+function bindHoldButton(id, onDown, onUp) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  const start = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    cameraFly = null;
+    btn.classList.add('active');
+    onDown();
+  };
+  const stop = (e) => {
+    e.stopPropagation();
+    btn.classList.remove('active');
+    onUp();
+  };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop);
+  btn.addEventListener('pointerleave', stop);
+}
+
+bindHoldButton('btn-elev-up', () => { joyState.elev = 1; }, () => { if (joyState.elev === 1) joyState.elev = 0; });
+bindHoldButton('btn-elev-down', () => { joyState.elev = -1; }, () => { if (joyState.elev === -1) joyState.elev = 0; });
+bindHoldButton('btn-zoom-in', () => { joyState.zoom = 1; }, () => { if (joyState.zoom === 1) joyState.zoom = 0; });
+bindHoldButton('btn-zoom-out', () => { joyState.zoom = -1; }, () => { if (joyState.zoom === -1) joyState.zoom = 0; });
 
 // Lighting
 const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.25);
@@ -1059,14 +1247,78 @@ window.Plant3D = {
     }
     notifyAndroid('onMqttStatus', 'DISCONNECTED');
   },
+  setJoystickVisible: (visible) => {
+    if (joyHud) joyHud.classList.toggle('hidden', !visible);
+  },
+  setBottomClearance: (px) => {
+    if (joyHud) {
+      const safePx = Math.max(12, Math.round(Number(px) || 14));
+      joyHud.style.setProperty('--joy-bottom', `${safePx}px`);
+    }
+  },
 };
 
 // Render Loop
 const clock = new THREE.Clock();
+const _joyForward = new THREE.Vector3();
+const _joyRight = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _zoomDir = new THREE.Vector3();
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
+
+  // Apply 60fps Virtual Joystick & Elevator/Zoom Controls
+  if (Math.abs(joyState.x) > 0.04 || Math.abs(joyState.y) > 0.04) {
+    _joyForward.copy(controls.target).sub(camera.position);
+    _joyForward.y = 0;
+    if (_joyForward.lengthSq() < 0.0001) {
+      camera.getWorldDirection(_joyForward);
+      _joyForward.y = 0;
+    }
+    _joyForward.normalize();
+    _joyRight.crossVectors(_joyForward, _worldUp).normalize();
+
+    const camDist = camera.position.distanceTo(controls.target);
+    const speed = THREE.MathUtils.clamp(camDist * 0.72, 10, 50);
+    const moveX = (_joyRight.x * joyState.x + _joyForward.x * (-joyState.y)) * speed * dt;
+    const moveZ = (_joyRight.z * joyState.x + _joyForward.z * (-joyState.y)) * speed * dt;
+
+    const nextTargetX = THREE.MathUtils.clamp(controls.target.x + moveX, -35, 165);
+    const nextTargetZ = THREE.MathUtils.clamp(controls.target.z + moveZ, -35, 95);
+    const clampedDx = nextTargetX - controls.target.x;
+    const clampedDz = nextTargetZ - controls.target.z;
+
+    controls.target.x += clampedDx;
+    controls.target.z += clampedDz;
+    camera.position.x += clampedDx;
+    camera.position.z += clampedDz;
+  }
+
+  if (joyState.elev !== 0) {
+    const camDist = camera.position.distanceTo(controls.target);
+    const elevStep = joyState.elev * THREE.MathUtils.clamp(camDist * 0.42, 7, 26) * dt;
+    const nextTargetY = THREE.MathUtils.clamp(controls.target.y + elevStep, 0.5, 34);
+    const appliedDy = nextTargetY - controls.target.y;
+    controls.target.y += appliedDy;
+    camera.position.y = Math.max(1.8, camera.position.y + appliedDy);
+  }
+
+  if (joyState.zoom !== 0) {
+    _zoomDir.copy(controls.target).sub(camera.position);
+    const dist = _zoomDir.length();
+    if (dist > 0.01) {
+      _zoomDir.divideScalar(dist);
+      const nextDist = THREE.MathUtils.clamp(
+        dist - joyState.zoom * Math.max(10, dist * 0.85) * dt,
+        controls.minDistance,
+        controls.maxDistance
+      );
+      camera.position.copy(controls.target).addScaledVector(_zoomDir, -nextDist);
+    }
+  }
 
   // Smooth Camera Fly-To
   if (cameraFly) {

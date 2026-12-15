@@ -90,28 +90,18 @@ fun DtiCatalogScreen(
   val registry = uiState.registry
   val q = searchQuery.trim().lowercase()
 
-  Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
-    // Header + Unit Switcher
+  Column(modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
+    // Header + Unit Switcher (clean 2-line layout so portrait never truncates mid-word)
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = "Catálogo DTI · ${uiState.currentUnit.displayName}",
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = registry?.source ?: uiState.currentUnit.subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
+      Text(
+        text = "Catálogo DTI",
+        style = MaterialTheme.typography.titleLarge,
+        maxLines = 1,
+      )
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         PlantUnit.entries.forEach { unit ->
           FilterChip(
@@ -126,6 +116,13 @@ fun DtiCatalogScreen(
         }
       }
     }
+    Text(
+      text = "${uiState.currentUnit.displayName} · ${uiState.currentUnit.subtitle}",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
 
     Spacer(Modifier.height(8.dp))
 

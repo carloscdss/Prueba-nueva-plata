@@ -1,13 +1,15 @@
 package com.example.ai
 
+import android.app.Application
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.EquipmentItem
 import com.example.data.PlantUnit
 import com.example.data.TelemetryTagValue
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -74,7 +76,7 @@ data class AiAssistantUiState(
   val highThinkingEnabled: Boolean = false,
 )
 
-class ProcessAiViewModel : ViewModel() {
+class ProcessAiViewModel(application: Application) : AndroidViewModel(application) {
 
   private val systemPrompt =
     content {
@@ -211,6 +213,22 @@ class ProcessAiViewModel : ViewModel() {
 
     viewModelScope.launch {
       try {
+        val ctx = getApplication<Application>()
+        val firebaseApp =
+          FirebaseApp.getApps(ctx).firstOrNull() ?: FirebaseApp.initializeApp(ctx)
+        if (firebaseApp == null) {
+          _uiState.update {
+            it.copy(
+              streamState =
+                AiStreamState.Error(
+                  message =
+                    "Firebase no está inicializado en este APK (falta app/google-services.json al compilar en GitHub). Exporta el proyecto completo o configura el secreto GOOGLE_SERVICES_JSON_B64 en GitHub Actions.",
+                  failedPrompt = cleanPrompt,
+                )
+            )
+          }
+          return@launch
+        }
         val replyText =
           runWithFallback(useHighThinking = useHighThinking) { model ->
             val chat = model.startChat(history = history.toList())
