@@ -1,15 +1,29 @@
 package com.example.ui
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AlarmEngine
+import com.example.data.AlarmEventRecord
+import com.example.data.AlarmHistoryStore
+import com.example.data.AlarmState
+import com.example.data.AuditEventRecord
 import com.example.data.DemoTelemetryGenerator
 import com.example.data.EquipmentItem
+import com.example.data.HistorySource
+import com.example.data.HistoryTelemetryRepository
 import com.example.data.MqttConnectionState
 import com.example.data.PlantRegistry
 import com.example.data.PlantRegistryRepository
 import com.example.data.PlantUnit
+import com.example.data.SecurityPreferencesStore
+import com.example.data.SecuritySettings
+import com.example.data.SecurityValidator
 import com.example.data.SimulationMode
+import com.example.data.TelemetryRestClient
+import com.example.data.TelemetrySample
 import com.example.data.TelemetryTagValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,11 +64,27 @@ data class PlantTwinUiState(
   val pendingMqttCommand: MqttConnectCommand? = null,
   val disconnectMqttSignal: Long = 0L,
   val showMqttDialog: Boolean = false,
+  val alarmEvents: List<AlarmEventRecord> = emptyList(),
+  val activeAlarmEquipments: Set<String> = emptySet(),
+  val activeUnackedCount: Int = 0,
+  val silenceUntilEpochMs: Long = 0L,
+  val historyVersion: Long = 0L,
+  val historySource: HistorySource = HistorySource.LOCAL,
+  val serverHistorySamples: Map<String, List<TelemetrySample>> = emptyMap(),
+  val serverHistoryLoading: Boolean = false,
+  val serverHistoryError: String? = null,
+  val securitySettings: SecuritySettings = SecuritySettings(),
+  val healthCheckMessage: String? = null,
+  val healthCheckLatencyMs: Long? = null,
 )
 
 class PlantTwinViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = PlantRegistryRepository(application.applicationContext)
+  private val alarmStore = AlarmHistoryStore(application.applicationContext)
+  private val securityStore = SecurityPreferencesStore(application.applicationContext)
+  private val historyRepo = HistoryTelemetryRepository(capacityPerTag = 300)
+
   private val _uiState = MutableStateFlow(PlantTwinUiState())
   val uiState: StateFlow<PlantTwinUiState> = _uiState.asStateFlow()
 
@@ -63,6 +93,25 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
 
   init {
     loadUnit(PlantUnit.ALK_6800)
+    viewModelScope.launch {
+      val savedAlarms = alarmStore.loadEvents()
+      val savedSecurity = securityStore.load()
+      _uiState.update { state ->
+        val sorted = AlarmEngine.sortForDisplay(savedAlarms)
+        val activeEqs =
+          sorted
+            .filter { it.unit == state.currentUnit && it.state == AlarmState.ACTIVA }
+            .map { it.equipmentTag }
+            .toSet()
+        val unackedActive = sorted.count { it.state == AlarmState.ACTIVA }
+        state.copy(
+          alarmEvents = sorted,
+          activeAlarmEquipments = activeEqs,
+          activeUnackedCount = unackedActive,
+          securitySettings = savedSecurity,
+        )
+      }
+    }
     startDemoTelemetryLoop()
   }
 
@@ -80,7 +129,11 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
               mode = state.simulationMode,
               forcedAlarmEquipment = state.forcedAlarmEquipment,
             )
-          _uiState.update { it.copy(telemetry = snapshot) }
+          applyTelemetrySnapshot(
+            registry = reg,
+            snapshot = snapshot,
+            usePayloadFlagsOnly = false,
+          )
         }
         delay(2000L)
       }
@@ -89,16 +142,34 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun loadUnit(unit: PlantUnit) {
     val registry = repository.loadRegistry(unit)
-    val initialEq = registry.equipments.firstOrNull {
-      it.tagDti == if (unit == PlantUnit.ALK_6800) "D-6803" else "D-2501"
-    } ?: registry.equipments.firstOrNull()
+    val initialEq =
+      registry.equipments.firstOrNull {
+        it.tagDti == if (unit == PlantUnit.ALK_6800) "D-6803" else "D-2501"
+      } ?: registry.equipments.firstOrNull()
+
+    val nextMode =
+      if (_uiState.value.mqttState == MqttConnectionState.CONNECTED) SimulationMode.MQTT_LIVE
+      else SimulationMode.DEMO_NORMAL
 
     val initialSnapshot =
       DemoTelemetryGenerator.generateSnapshot(
         registry = registry,
         tick = tickCounter,
-        mode = SimulationMode.DEMO_NORMAL,
+        mode = nextMode,
         forcedAlarmEquipment = null,
+      )
+    val nowEpoch = System.currentTimeMillis()
+    historyRepo.recordSnapshot(initialSnapshot, nowEpoch)
+
+    val eval =
+      AlarmEngine.evaluate(
+        unit = unit,
+        registry = registry,
+        telemetry = initialSnapshot,
+        existingEvents = _uiState.value.alarmEvents,
+        nowIso = DemoTelemetryGenerator.formatIso(nowEpoch),
+        nowEpochMs = nowEpoch,
+        usePayloadFlagsOnly = nextMode == SimulationMode.MQTT_LIVE,
       )
 
     _uiState.update {
@@ -107,14 +178,17 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
         registry = registry,
         selectedZoneId = null,
         selectedEquipment = initialEq,
-        simulationMode =
-          if (it.mqttState == MqttConnectionState.CONNECTED) SimulationMode.MQTT_LIVE
-          else SimulationMode.DEMO_NORMAL,
+        simulationMode = nextMode,
         forcedAlarmEquipment = null,
         telemetry = initialSnapshot,
         pendingFocusTag = initialEq?.tagDti,
+        alarmEvents = eval.events,
+        activeAlarmEquipments = eval.activeEquipmentTags,
+        activeUnackedCount = eval.events.count { ev -> ev.state == AlarmState.ACTIVA },
+        historyVersion = it.historyVersion + 1L,
       )
     }
+    persistAlarmsAsync(eval.events)
   }
 
   fun selectEquipmentByTag(tagDti: String, focusCamera: Boolean = false) {
@@ -169,7 +243,12 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
         mode = mode,
         forcedAlarmEquipment = _uiState.value.forcedAlarmEquipment,
       )
-    _uiState.update { it.copy(simulationMode = mode, telemetry = snapshot) }
+    _uiState.update { it.copy(simulationMode = mode) }
+    applyTelemetrySnapshot(
+      registry = reg,
+      snapshot = snapshot,
+      usePayloadFlagsOnly = mode == SimulationMode.MQTT_LIVE,
+    )
   }
 
   fun toggleForcedAlarm() {
@@ -186,7 +265,173 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
         mode = state.simulationMode,
         forcedAlarmEquipment = targetTag,
       )
-    _uiState.update { it.copy(forcedAlarmEquipment = targetTag, telemetry = snapshot) }
+    _uiState.update { it.copy(forcedAlarmEquipment = targetTag) }
+    applyTelemetrySnapshot(
+      registry = reg,
+      snapshot = snapshot,
+      usePayloadFlagsOnly = state.simulationMode == SimulationMode.MQTT_LIVE,
+    )
+  }
+
+  private fun applyTelemetrySnapshot(
+    registry: PlantRegistry,
+    snapshot: Map<String, TelemetryTagValue>,
+    usePayloadFlagsOnly: Boolean,
+  ) {
+    val nowEpoch = System.currentTimeMillis()
+    val nowIso = DemoTelemetryGenerator.formatIso(nowEpoch)
+    historyRepo.recordSnapshot(snapshot, nowEpoch)
+
+    val eval =
+      AlarmEngine.evaluate(
+        unit = registry.unit,
+        registry = registry,
+        telemetry = snapshot,
+        existingEvents = _uiState.value.alarmEvents,
+        nowIso = nowIso,
+        nowEpochMs = nowEpoch,
+        usePayloadFlagsOnly = usePayloadFlagsOnly,
+      )
+
+    if (eval.newlyActivatedCount > 0) {
+      playShortAlarmToneIfAllowed()
+    }
+
+    _uiState.update { state ->
+      state.copy(
+        telemetry = snapshot,
+        alarmEvents = eval.events,
+        activeAlarmEquipments = eval.activeEquipmentTags,
+        activeUnackedCount = eval.events.count { it.state == AlarmState.ACTIVA },
+        historyVersion = state.historyVersion + 1L,
+      )
+    }
+    persistAlarmsAsync(eval.events)
+  }
+
+  fun acknowledgeAlarm(alarmId: String) {
+    val nowIso = DemoTelemetryGenerator.nowIso()
+    val updated = AlarmEngine.acknowledge(_uiState.value.alarmEvents, alarmId, nowIso)
+    val unit = _uiState.value.currentUnit
+    _uiState.update { state ->
+      state.copy(
+        alarmEvents = updated,
+        activeAlarmEquipments =
+          updated
+            .filter { it.unit == unit && it.state == AlarmState.ACTIVA }
+            .map { it.equipmentTag }
+            .toSet(),
+        activeUnackedCount = updated.count { it.state == AlarmState.ACTIVA },
+      )
+    }
+    persistAlarmsAsync(updated)
+  }
+
+  fun acknowledgeAllAlarms(unitFilter: PlantUnit? = null) {
+    val nowIso = DemoTelemetryGenerator.nowIso()
+    val updated = AlarmEngine.acknowledgeAll(_uiState.value.alarmEvents, unitFilter, nowIso)
+    val unit = _uiState.value.currentUnit
+    _uiState.update { state ->
+      state.copy(
+        alarmEvents = updated,
+        activeAlarmEquipments =
+          updated
+            .filter { it.unit == unit && it.state == AlarmState.ACTIVA }
+            .map { it.equipmentTag }
+            .toSet(),
+        activeUnackedCount = updated.count { it.state == AlarmState.ACTIVA },
+      )
+    }
+    persistAlarmsAsync(updated)
+  }
+
+  fun silenceAudio5Min() {
+    val until = System.currentTimeMillis() + 5 * 60_000L
+    _uiState.update { it.copy(silenceUntilEpochMs = until) }
+  }
+
+  fun toggleAlarmSound(enabled: Boolean) {
+    viewModelScope.launch {
+      securityStore.saveAlarmSoundEnabled(enabled)
+      _uiState.update {
+        it.copy(securitySettings = it.securitySettings.copy(alarmSoundEnabled = enabled))
+      }
+    }
+  }
+
+  fun getSparkline(tag: String): List<TelemetrySample> = historyRepo.getSparkline(tag, maxPoints = 60)
+
+  fun getTrendSamples(tag: String, windowMinutes: Int?): List<TelemetrySample> =
+    if (_uiState.value.historySource == HistorySource.SERVER) {
+      _uiState.value.serverHistorySamples[tag] ?: historyRepo.getSamples(tag, windowMinutes)
+    } else {
+      historyRepo.getSamples(tag, windowMinutes)
+    }
+
+  fun buildTrendsCsv(tags: List<String>, windowMinutes: Int?): String =
+    if (_uiState.value.historySource == HistorySource.SERVER) {
+      val sb = StringBuilder("tag,ts,val,unit\n")
+      tags.forEach { tag ->
+        getTrendSamples(tag, windowMinutes).forEach { s ->
+          sb.append("${s.tag},${s.timestampIso},${s.value},${s.unit.replace(",", " ")}\n")
+        }
+      }
+      sb.toString()
+    } else {
+      historyRepo.buildCsv(tags, windowMinutes)
+    }
+
+  fun setHistorySource(
+    source: HistorySource,
+    selectedTags: List<String>,
+    windowMinutes: Int?,
+  ) {
+    _uiState.update { it.copy(historySource = source, serverHistoryError = null) }
+    if (source == HistorySource.SERVER && selectedTags.isNotEmpty()) {
+      fetchServerHistory(selectedTags, windowMinutes)
+    }
+  }
+
+  fun fetchServerHistory(tags: List<String>, windowMinutes: Int?) {
+    if (tags.isEmpty()) return
+    val sec = _uiState.value.securitySettings
+    val validUrl = SecurityValidator.validateRestUrl(sec.restBaseUrl)
+    if (validUrl.isFailure) {
+      _uiState.update {
+        it.copy(serverHistoryError = validUrl.exceptionOrNull()?.message ?: "URL REST inválida.")
+      }
+      return
+    }
+    val nowMs = System.currentTimeMillis()
+    val fromMs = nowMs - (windowMinutes ?: 60) * 60_000L
+    val fromIso = DemoTelemetryGenerator.formatIso(fromMs)
+    val toIso = DemoTelemetryGenerator.formatIso(nowMs)
+
+    viewModelScope.launch {
+      _uiState.update { it.copy(serverHistoryLoading = true, serverHistoryError = null) }
+      val resultMap = LinkedHashMap<String, List<TelemetrySample>>()
+      var firstError: String? = null
+      tags.forEach { tag ->
+        val res =
+          TelemetryRestClient.fetchHistory(
+            baseUrl = validUrl.getOrThrow(),
+            certSha256Pin = sec.certSha256Pin,
+            tag = tag,
+            fromIso = fromIso,
+            toIso = toIso,
+          )
+        res.onSuccess { list -> resultMap[tag] = list }
+          .onFailure { err -> if (firstError == null) firstError = err.message }
+      }
+      _uiState.update {
+        it.copy(
+          serverHistoryLoading = false,
+          serverHistorySamples = if (resultMap.isNotEmpty()) resultMap else it.serverHistorySamples,
+          serverHistoryError = firstError,
+          historyVersion = it.historyVersion + 1L,
+        )
+      }
+    }
   }
 
   fun openMqttDialog(show: Boolean) {
@@ -194,30 +439,68 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   fun connectMqtt(wsUrl: String, username: String, password: String) {
+    val validation = SecurityValidator.validateBrokerUrl(wsUrl)
+    if (validation.isFailure) {
+      val msg = validation.exceptionOrNull()?.message ?: "URL MQTT inválida."
+      _uiState.update {
+        it.copy(
+          mqttState = MqttConnectionState.ERROR,
+          mqttStatusDetail = msg,
+        )
+      }
+      recordAudit("MQTT_REJECTED", "URL rechazada: $wsUrl ($msg)", actor = username.ifBlank { "Operador" })
+      return
+    }
+
+    val cleanUrl = validation.getOrThrow()
+    val cleanUser = username.trim()
     val cmd =
       MqttConnectCommand(
         id = ++cmdSeq,
-        wsUrl = wsUrl.trim(),
-        username = username.trim(),
-        password = password,
+        wsUrl = cleanUrl,
+        username = cleanUser,
+        password = password, // Solo en RAM mientras se entrega al puente WebView
       )
+    val unencryptedTag = if (SecurityValidator.isUnencryptedWs(cleanUrl)) " [SIN CIFRAR ws://]" else " [TLS wss://]"
+    viewModelScope.launch {
+      securityStore.saveMqttEndpoint(cleanUrl, cleanUser)
+      _uiState.update {
+        it.copy(
+          securitySettings =
+            it.securitySettings.copy(lastMqttUrl = cleanUrl, lastMqttUsername = cleanUser)
+        )
+      }
+    }
+    recordAudit(
+      category = "MQTT_CONNECT",
+      detail = "Conexión solicitada a $cleanUrl$unencryptedTag",
+      actor = cleanUser.ifBlank { "Anónimo" },
+    )
+
     _uiState.update {
       it.copy(
         showMqttDialog = false,
         pendingMqttCommand = cmd,
         mqttState = MqttConnectionState.CONNECTING,
-        mqttStatusDetail = "Conectando a ${cmd.wsUrl}…",
+        mqttStatusDetail = "Conectando a $cleanUrl…",
       )
     }
   }
 
   fun clearPendingMqttCommand() {
+    // Borra cualquier referencia de contraseña en memoria tras entregarla al WebView
     _uiState.update { it.copy(pendingMqttCommand = null) }
   }
 
   fun disconnectMqtt() {
+    recordAudit(
+      category = "MQTT_DISCONNECT",
+      detail = "Desconexión MQTT y limpieza de credenciales en memoria",
+      actor = _uiState.value.securitySettings.lastMqttUsername.ifBlank { "Operador" },
+    )
     _uiState.update {
       it.copy(
+        pendingMqttCommand = null,
         disconnectMqttSignal = ++cmdSeq,
         mqttState = MqttConnectionState.DISCONNECTED,
         simulationMode = SimulationMode.DEMO_NORMAL,
@@ -274,7 +557,7 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
       val unitStr = payload.optString("unit", "")
       val quality = payload.optString("quality", "good")
       val alarm = payload.optBoolean("alarm", false)
-      val ts = payload.optString("ts", "")
+      val ts = payload.optString("ts", DemoTelemetryGenerator.nowIso())
 
       val existing = _uiState.value.telemetry[tag]
       val updated =
@@ -288,11 +571,147 @@ class PlantTwinViewModel(application: Application) : AndroidViewModel(applicatio
           maxAlarm = existing?.maxAlarm ?: 1000.0,
           timestamp = ts,
         )
-      _uiState.update { state ->
-        state.copy(telemetry = state.telemetry + (tag to updated))
+
+      val nowEpoch = System.currentTimeMillis()
+      historyRepo.recordSingle(updated, nowEpoch)
+
+      val state = _uiState.value
+      val nextMap = state.telemetry + (tag to updated)
+      val reg = state.registry
+
+      if (reg != null) {
+        val eval =
+          AlarmEngine.evaluate(
+            unit = reg.unit,
+            registry = reg,
+            telemetry = mapOf(tag to updated),
+            existingEvents = state.alarmEvents,
+            nowIso = ts.ifBlank { DemoTelemetryGenerator.formatIso(nowEpoch) },
+            nowEpochMs = nowEpoch,
+            usePayloadFlagsOnly = true, // En MQTT_LIVE siempre deriva del payload
+          )
+        if (eval.newlyActivatedCount > 0) {
+          playShortAlarmToneIfAllowed()
+        }
+        _uiState.update {
+          it.copy(
+            telemetry = nextMap,
+            alarmEvents = eval.events,
+            activeAlarmEquipments = eval.activeEquipmentTags,
+            activeUnackedCount = eval.events.count { ev -> ev.state == AlarmState.ACTIVA },
+            historyVersion = it.historyVersion + 1L,
+          )
+        }
+        persistAlarmsAsync(eval.events)
+      } else {
+        _uiState.update { it.copy(telemetry = nextMap, historyVersion = it.historyVersion + 1L) }
       }
     } catch (_: Exception) {
       // Ignore malformed MQTT payload
+    }
+  }
+
+  fun saveBackendConfig(restBaseUrl: String, certPin: String) {
+    val cleanRest = restBaseUrl.trim().trimEnd('/')
+    val cleanPin = certPin.trim()
+    viewModelScope.launch {
+      securityStore.saveBackendConfig(cleanRest, cleanPin)
+      _uiState.update {
+        it.copy(
+          securitySettings =
+            it.securitySettings.copy(restBaseUrl = cleanRest, certSha256Pin = cleanPin),
+          healthCheckMessage = "Configuración guardada localmente.",
+        )
+      }
+      recordAudit("CONFIG_BACKEND", "REST=$cleanRest | Pin=${if (cleanPin.isBlank()) "ninguno" else "configurado"}")
+    }
+  }
+
+  fun testBackendHealth() {
+    val sec = _uiState.value.securitySettings
+    val validated = SecurityValidator.validateRestUrl(sec.restBaseUrl)
+    if (validated.isFailure) {
+      _uiState.update {
+        it.copy(
+          healthCheckMessage = validated.exceptionOrNull()?.message ?: "URL REST inválida",
+          healthCheckLatencyMs = null,
+        )
+      }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(healthCheckMessage = "Probando /health…", healthCheckLatencyMs = null) }
+      val res = TelemetryRestClient.checkHealth(validated.getOrThrow(), sec.certSha256Pin)
+      res.onSuccess { ms ->
+        _uiState.update {
+          it.copy(
+            healthCheckMessage = "Backend F6 operativo (/health OK en $ms ms)",
+            healthCheckLatencyMs = ms,
+          )
+        }
+        recordAudit("HEALTH_OK", "${validated.getOrThrow()}/health (${ms}ms)")
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            healthCheckMessage = "Sin respuesta de /health: ${err.localizedMessage ?: "error"}",
+            healthCheckLatencyMs = null,
+          )
+        }
+        recordAudit("HEALTH_FAIL", "${validated.getOrThrow()}/health: ${err.message}")
+      }
+    }
+  }
+
+  fun grantPdfUploadConsent() {
+    viewModelScope.launch {
+      securityStore.grantPdfConsent()
+      _uiState.update {
+        it.copy(securitySettings = it.securitySettings.copy(pdfUploadConsentGranted = true))
+      }
+      recordAudit("PDF_CONSENT", "Usuario aprobó envío puntual de láminas PDF a Gemini AI Logic")
+    }
+  }
+
+  fun recordAudit(category: String, detail: String, actor: String = "Ingeniero") {
+    viewModelScope.launch {
+      val event =
+        AuditEventRecord(
+          id = "aud_${System.currentTimeMillis()}_${category.take(4)}",
+          timestampIso = DemoTelemetryGenerator.nowIso(),
+          category = category,
+          actor = actor,
+          detail = detail,
+        )
+      val updated = securityStore.appendAuditEvent(event)
+      _uiState.update {
+        it.copy(securitySettings = it.securitySettings.copy(auditLog = updated))
+      }
+    }
+  }
+
+  fun exportAuditCsv(): String = securityStore.exportAuditCsv(_uiState.value.securitySettings.auditLog)
+
+  private fun persistAlarmsAsync(events: List<AlarmEventRecord>) {
+    viewModelScope.launch {
+      runCatching { alarmStore.saveEvents(events) }
+    }
+  }
+
+  private fun playShortAlarmToneIfAllowed() {
+    val state = _uiState.value
+    if (!state.securitySettings.alarmSoundEnabled) return
+    if (System.currentTimeMillis() < state.silenceUntilEpochMs) return
+    runCatching {
+      val audioManager =
+        getApplication<Application>().getSystemService(AudioManager::class.java)
+      if (audioManager != null && audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
+        viewModelScope.launch {
+          delay(240L)
+          runCatching { tone.release() }
+        }
+      }
     }
   }
 }

@@ -74,6 +74,14 @@ import com.example.ui.theme.PipingAmber
 import com.example.ui.theme.ProcessCyan
 import com.example.ui.theme.PumpEmerald
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.runtime.remember
+import com.example.data.AlarmState
+import com.example.data.TelemetrySample
+import com.example.ui.components.TelemetrySparkline
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DtiCatalogScreen(
@@ -81,6 +89,8 @@ fun DtiCatalogScreen(
   viewModel: PlantTwinViewModel,
   onOpenIn3D: (String) -> Unit,
   onAskGemini: (String) -> Unit,
+  onOpenTrends: (String) -> Unit,
+  onOpenAlarmsForEquipment: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -217,10 +227,31 @@ fun DtiCatalogScreen(
             contentPadding = PaddingValues(bottom = 16.dp),
           ) {
             items(filtered, key = { it.tagDti }) { eq ->
+              val eqAlarmsCount =
+                uiState.alarmEvents.count {
+                  it.unit == uiState.currentUnit &&
+                    it.equipmentTag == eq.tagDti &&
+                    it.state == AlarmState.ACTIVA
+                }
+              val primaryInst = eq.instruments.firstOrNull()
+              val sparkSamples =
+                remember(uiState.historyVersion, primaryInst) {
+                  if (primaryInst != null) viewModel.getSparkline(primaryInst) else emptyList()
+                }
+              val primaryAlarm = primaryInst?.let { uiState.telemetry[it]?.alarm == true } == true
+
               EquipmentCatalogCard(
                 eq = eq,
+                activeAlarmCount = eqAlarmsCount,
+                primaryInstrument = primaryInst,
+                sparklineSamples = sparkSamples,
+                primaryInAlarm = primaryAlarm,
                 onOpenIn3D = { onOpenIn3D(eq.tagDti) },
                 onAskGemini = { onAskGemini(eq.tagDti) },
+                onOpenTrends = {
+                  onOpenTrends(primaryInst ?: eq.instruments.firstOrNull().orEmpty())
+                },
+                onOpenAlarms = { onOpenAlarmsForEquipment(eq.tagDti) },
               )
             }
           }
@@ -302,12 +333,24 @@ fun DtiCatalogScreen(
 @Composable
 private fun EquipmentCatalogCard(
   eq: EquipmentItem,
+  activeAlarmCount: Int,
+  primaryInstrument: String?,
+  sparklineSamples: List<TelemetrySample>,
+  primaryInAlarm: Boolean,
   onOpenIn3D: () -> Unit,
   onAskGemini: () -> Unit,
+  onOpenTrends: () -> Unit,
+  onOpenAlarms: () -> Unit,
 ) {
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color =
+          if (activeAlarmCount > 0) AlarmRed.copy(alpha = 0.75f)
+          else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+      ),
   ) {
     Column(
       modifier = Modifier.padding(14.dp),
@@ -318,12 +361,12 @@ private fun EquipmentCatalogCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
           Text(
             text = eq.tagDti,
             style = MaterialTheme.typography.titleMedium,
             fontFamily = MonoFontFamily,
-            color = ProcessCyan,
+            color = if (activeAlarmCount > 0) AlarmRed else ProcessCyan,
           )
           if (!eq.alias.isNullOrBlank()) {
             Spacer(Modifier.width(8.dp))
@@ -331,6 +374,8 @@ private fun EquipmentCatalogCard(
               text = eq.alias,
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -341,12 +386,64 @@ private fun EquipmentCatalogCard(
         )
       }
 
+      if (activeAlarmCount > 0) {
+        Surface(
+          color = AlarmRed.copy(alpha = 0.16f),
+          shape = RoundedCornerShape(8.dp),
+          border = BorderStroke(1.dp, AlarmRed.copy(alpha = 0.6f)),
+          modifier = Modifier.clickable(onClick = onOpenAlarms).testTag("catalog_alarm_chip_${eq.tagDti}"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = AlarmRed, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = "$activeAlarmCount alarmas activas",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = AlarmRed,
+            )
+          }
+        }
+      }
+
       Text(
         text = eq.function,
         style = MaterialTheme.typography.bodyMedium,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
+
+      if (primaryInstrument != null && sparklineSamples.isNotEmpty()) {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable(onClick = onOpenTrends),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = primaryInstrument,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = MonoFontFamily,
+            color = if (primaryInAlarm) AlarmRed else ProcessCyan,
+          )
+          TelemetrySparkline(
+            samples = sparklineSamples,
+            isAlarm = primaryInAlarm,
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(onClick = onOpenTrends) {
+            Icon(
+              imageVector = Icons.Filled.ShowChart,
+              contentDescription = "Ver tendencias de $primaryInstrument",
+              tint = ProcessCyan,
+            )
+          }
+        }
+      }
 
       if (eq.instruments.isNotEmpty()) {
         FlowRow(

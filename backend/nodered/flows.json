@@ -1,0 +1,92 @@
+[
+  {
+    "id": "tab_dti_twin",
+    "type": "tab",
+    "label": "DTI Twin 3D: MQTT -> TimescaleDB + WS",
+    "disabled": false,
+    "info": "Orquestador solo-lectura desde Mosquitto (refineria/elpalito/#) hacia TimescaleDB y broadcast WebSocket."
+  },
+  {
+    "id": "cfg_mqtt",
+    "type": "mqtt-broker",
+    "name": "Mosquitto DTI Twin",
+    "broker": "mosquitto",
+    "port": "1883",
+    "clientid": "nodered-dti-twin",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "username": "$env(MQTT_USER)",
+    "password": "$env(MQTT_PWD)"
+  },
+  {
+    "id": "cfg_pg",
+    "type": "postgre",
+    "name": "TimescaleDB DTI",
+    "host": "timescaledb",
+    "port": "5432",
+    "database": "$env(PG_DB)",
+    "user": "$env(PG_USER)",
+    "password": "$env(PG_PWD)",
+    "ssl": false
+  },
+  {
+    "id": "mqtt_in_refineria",
+    "type": "mqtt in",
+    "z": "tab_dti_twin",
+    "name": "MQTT refineria/elpalito/#",
+    "topic": "refineria/elpalito/#",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "cfg_mqtt",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "x": 160,
+    "y": 140,
+    "wires": [["func_transform_telemetry"]]
+  },
+  {
+    "id": "func_transform_telemetry",
+    "type": "function",
+    "z": "tab_dti_twin",
+    "name": "Validar y transformar payload DTI",
+    "func": "const parts = String(msg.topic || '').split('/');\nif (parts.length < 6) return null;\nconst unit = parts[2];\nconst zone = parts[3];\nconst equipment = parts[4];\nconst tag = parts.slice(5).join('/');\n\nlet data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return null; }\n}\nif (!data || typeof data.val !== 'number') return null;\n\nconst ts = data.ts || new Date().toISOString();\nconst quality = data.quality || 'good';\nconst alarm = Boolean(data.alarm);\nconst unitLbl = data.unit || '';\n\nconst sqlMsg = {\n    topic: 'INSERT INTO telemetry (tag, ts, val, unit, quality, alarm) VALUES ($1, $2, $3, $4, $5, $6)',\n    payload: [tag, ts, data.val, unitLbl, quality, alarm]\n};\n\nconst wsMsg = {\n    payload: JSON.stringify({\n        unit, zone, equipment, tag,\n        val: data.val, unit_label: unitLbl, quality, alarm, ts\n    })\n};\n\nreturn [sqlMsg, wsMsg];",
+    "outputs": 2,
+    "noerr": 0,
+    "x": 430,
+    "y": 140,
+    "wires": [["pg_insert_telemetry"], ["ws_broadcast"]]
+  },
+  {
+    "id": "pg_insert_telemetry",
+    "type": "postgre",
+    "z": "tab_dti_twin",
+    "name": "INSERT TimescaleDB telemetry",
+    "postgre": "cfg_pg",
+    "output": false,
+    "outputs": 0,
+    "x": 730,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "ws_listener_cfg",
+    "type": "websocket-listener",
+    "path": "/ws/telemetry",
+    "wholemsg": "false"
+  },
+  {
+    "id": "ws_broadcast",
+    "type": "websocket out",
+    "z": "tab_dti_twin",
+    "name": "WebSocket broadcast /ws/telemetry",
+    "server": "ws_listener_cfg",
+    "client": "",
+    "x": 740,
+    "y": 190,
+    "wires": []
+  }
+]

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070d14" />
+  <title>DTI Twin 3D — Gemelo Digital de Refinería</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra lateral escritorio (NavigationRail equivalente) -->
+    <nav class="rail" aria-label="Navegación principal">
+      <img src="./icon.svg" alt="DTI Twin 3D" class="rail-brand" />
+      <button class="nav-btn active" data-view="viewer3d" title="Atajo: 1"><span>🧊</span><span>Visor 3D</span></button>
+      <button class="nav-btn" data-view="synoptic" title="Atajo: 2"><span>🗺️</span><span>Sinóptico</span></button>
+      <button class="nav-btn" data-view="catalog" title="Atajo: 3"><span>📋</span><span>Catálogo</span></button>
+      <button class="nav-btn" data-view="alarms" title="Atajo: 4">
+        <span>🔔</span><span>Alarmas</span>
+        <span id="rail-alarm-badge" class="badge hidden">0</span>
+      </button>
+      <button class="nav-btn" data-view="trends" title="Atajo: 5"><span>📈</span><span>Tendencias</span></button>
+      <button class="nav-btn" data-view="ai" title="Atajo: 6"><span>✨</span><span>Asistente</span></button>
+      <button class="nav-btn" data-view="security" title="Atajo: 7"><span>🛡️</span><span>Seguridad</span></button>
+    </nav>
+
+    <div class="main-area">
+      <!-- Barra superior global -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div>
+            <div class="title-main">DTI Twin 3D · Complejo El Palito (PDVSA)</div>
+            <div id="topbar-subtitle" class="subtitle-muted">Cargando registros auditados...</div>
+          </div>
+          <div class="segmented" role="group" aria-label="Selector de unidad">
+            <button class="seg-btn active" data-unit="ALK_6800">ALK-6800</button>
+            <button class="seg-btn" data-unit="HDT_2500">HDT-2500</button>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-sim-mode" class="pill primary" title="Cambiar modo demo">Modo: Demo Normal</button>
+          <button id="btn-mqtt" class="pill">MQTT: Desconectado</button>
+          <button id="btn-install-pwa" class="pill warn hidden">Instalar app</button>
+        </div>
+      </header>
+
+      <!-- Banner resumen de alarmas activas -->
+      <div id="global-alarm-banner" class="alarm-banner hidden">
+        <span id="global-alarm-text">0 alarmas activas</span>
+        <button id="btn-banner-alarms" class="btn danger" style="min-height:32px;padding:2px 10px;">Ir a Alarmas</button>
+      </div>
+
+      <!-- Contenedor de vistas -->
+      <main class="views-container">
+        <!-- 1. VISOR 3D -->
+        <section id="view-viewer3d" class="view-pane active">
+          <div class="viewer-layout">
+            <div class="viewer-stage">
+              <div class="viewer-hud">
+                <select id="hud-zone-filter" class="select" aria-label="Filtrar zona">
+                  <option value="ALL">Todas las zonas</option>
+                </select>
+                <button class="pill" data-cam="iso">Vista Iso</button>
+                <button class="pill" data-cam="top">Planta</button>
+                <button class="pill" data-cam="rack">Rack</button>
+                <button class="pill" data-cam="south">Sur</button>
+                <button id="btn-layer-labels" class="pill primary" title="Tecla L">Etiquetas [L]</button>
+                <button id="btn-layer-pipes" class="pill primary" title="Tecla P">Tuberías [P]</button>
+                <button id="btn-layer-racks" class="pill primary" title="Tecla R">Racks [R]</button>
+                <button id="btn-layer-flow" class="pill primary" title="Tecla G">Flujo [G]</button>
+              </div>
+              <iframe id="viewer-iframe" class="viewer-iframe" src="./assets/plant_viewer_3d.html" title="Visor 3D Plant Twin"></iframe>
+            </div>
+            <aside id="inspector-panel" class="inspector-panel">
+              <div class="card-row">
+                <div>
+                  <div id="insp-tag" class="mono" style="font-size:18px;font-weight:700;color:var(--cyan);">Selecciona un equipo</div>
+                  <div id="insp-meta" class="subtitle-muted">Toca cualquier equipo 3D o usa la tecla F</div>
+                </div>
+                <button id="btn-close-inspector" class="btn" title="Cerrar (Esc)">✕</button>
+              </div>
+              <div id="insp-func" style="font-size:13px;line-height:1.4;"></div>
+              <div class="card-row">
+                <button id="btn-insp-focus" class="btn primary">Enfocar [F]</button>
+                <button id="btn-insp-force-alarm" class="btn danger">Forzar Alarma</button>
+                <button id="btn-insp-ask-ai" class="btn warn">Consultar IA</button>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Instrumentación en vivo</div>
+                <div id="insp-instruments" style="display:flex;flex-direction:column;gap:6px;"></div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 2. SINOPTICO 2D -->
+        <section id="view-synoptic" class="view-pane">
+          <div class="scroll-pane">
+            <div class="card-row">
+              <div>
+                <h2 style="margin:0;font-size:17px;">Sinóptico 2D Interactivo</h2>
+                <div class="subtitle-muted">Diagrama de flujo generado desde el registro DTI (pellizco/rueda para zoom, arrastre para pan)</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-synoptic-flow" class="pill primary">Flujo animado [G]</button>
+                <button id="btn-synoptic-fit" class="pill">Ajustar a pantalla</button>
+              </div>
+            </div>
+            <div class="canvas-wrap" style="min-height:380px;">
+              <canvas id="synoptic-canvas"></canvas>
+            </div>
+            <div id="synoptic-selected-card" class="card hidden"></div>
+          </div>
+        </section>
+
+        <!-- 3. CATALOGO DTI -->
+        <section id="view-catalog" class="view-pane">
+          <div class="scroll-pane">
+            <div class="card-row">
+              <input id="catalog-search" class="input" style="flex:1;min-width:220px;" placeholder="Buscar tag, alias, lámina o instrumento..." />
+              <div class="segmented">
+                <button class="seg-btn active" data-cat-tab="equipments">Equipos</button>
+                <button class="seg-btn" data-cat-tab="laminas">Láminas DTI</button>
+                <button class="seg-btn" data-cat-tab="loops">Lazos / S/D</button>
+              </div>
+            </div>
+            <div id="catalog-content" class="grid-cards"></div>
+          </div>
+        </section>
+
+        <!-- 4. ALARMAS ISA-18.2 -->
+        <section id="view-alarms" class="view-pane">
+          <div class="scroll-pane">
+            <div class="card-row">
+              <div>
+                <h2 style="margin:0;font-size:17px;">Centro de Alarmas ISA-18.2</h2>
+                <div id="alarms-summary-line" class="subtitle-muted">0 activas · Historial persistente en navegador</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-silence-alarms" class="btn">Silenciar 5 min</button>
+                <button id="btn-ack-all" class="btn warn">Reconocer todo</button>
+              </div>
+            </div>
+            <div class="card-row">
+              <input id="alarms-search" class="input" style="flex:1;min-width:180px;" placeholder="Filtrar tag, equipo o estado..." />
+              <select id="alarms-state-filter" class="select">
+                <option value="ALL">Todos los estados</option>
+                <option value="ACTIVA">ACTIVA</option>
+                <option value="RECONOCIDA">RECONOCIDA</option>
+                <option value="RTN">RTN</option>
+              </select>
+            </div>
+            <div id="alarms-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+        </section>
+
+        <!-- 5. TENDENCIAS -->
+        <section id="view-trends" class="view-pane">
+          <div class="scroll-pane">
+            <div class="card-row">
+              <div>
+                <h2 style="margin:0;font-size:17px;">Tendencias Históricas (hasta 4 tags)</h2>
+                <div id="trends-source-info" class="subtitle-muted">Buffer local circular de 300 muestras por tag</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button id="btn-trends-source" class="pill primary">Fuente: Local</button>
+                <select id="trends-window" class="select">
+                  <option value="300">Últimos 5 min</option>
+                  <option value="900">Últimos 15 min</option>
+                  <option value="3600">Última 1 h</option>
+                  <option value="0" selected>Todo</option>
+                </select>
+                <button id="btn-trends-reset" class="btn">Reset zoom</button>
+                <button id="btn-trends-csv" class="btn primary">Exportar CSV</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-row" style="margin-bottom:8px;">
+                <select id="trends-add-tag" class="select" style="flex:1;min-width:200px;"></select>
+                <button id="btn-trends-add" class="btn primary">Añadir tag (máx 4)</button>
+              </div>
+              <div id="trends-selected-chips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            </div>
+            <div class="canvas-wrap" style="min-height:320px;">
+              <canvas id="trends-canvas"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. ASISTENTE IA -->
+        <section id="view-ai" class="view-pane">
+          <div class="scroll-pane" style="gap:10px;">
+            <div class="card-row">
+              <div>
+                <h2 style="margin:0;font-size:17px;">Ingeniero DTI · Asistente IA</h2>
+                <div id="ai-context-label" class="subtitle-muted">Proxy server-side Gemini · Solo lectura IEC 62443</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <label class="pill" style="cursor:pointer;">
+                  <input id="ai-deep-toggle" type="checkbox" style="margin-right:4px;" />
+                  Pensamiento profundo
+                </label>
+                <label class="btn primary" style="display:inline-flex;align-items:center;cursor:pointer;">
+                  Adjuntar lámina DTI (PDF)
+                  <input id="ai-pdf-input" type="file" accept="application/pdf" class="hidden" />
+                </label>
+                <button id="btn-ai-clear" class="btn">Nueva consulta</button>
+              </div>
+            </div>
+            <div id="ai-pdf-chips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            <div id="ai-quick-prompts" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            <div id="ai-messages" class="chat-messages"></div>
+            <form id="ai-form" style="display:flex;gap:8px;">
+              <input id="ai-input" class="input" style="flex:1;" placeholder="Pregunta sobre lazos PID, láminas DTI, S/D o anomalías..." />
+              <button type="submit" class="btn primary">Enviar</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- 7. SEGURIDAD IEC 62443 -->
+        <section id="view-security" class="view-pane">
+          <div class="scroll-pane">
+            <div class="card" style="border-color:rgba(249,115,22,0.55);background:rgba(249,115,22,0.08);">
+              <strong style="color:#fdba74;">Política OT IEC 62443-3-3 (SL 1-2)</strong>
+              <p style="margin:6px 0 0;font-size:13px;line-height:1.45;">
+                Este gemelo digital es un sistema de VISUALIZACIÓN de solo lectura. Ninguna funcionalidad escribe en sistemas de control. Toda conexión a datos de planta debe realizarse a través de un broker MQTT en DMZ con usuario de solo lectura y TLS.
+              </p>
+            </div>
+            <div class="card">
+              <h3 style="margin:0 0 8px;font-size:15px;">Conexión Backend F6 & Endpoint REST</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input id="sec-rest-url" class="input" style="flex:1;min-width:220px;" placeholder="https://tu-servidor:8443" />
+                <button id="btn-sec-save-rest" class="btn primary">Guardar URL</button>
+                <button id="btn-sec-test-health" class="btn">Probar conexión (/health)</button>
+              </div>
+              <div id="sec-health-result" class="subtitle-muted" style="margin-top:6px;">Sin probar</div>
+            </div>
+            <div class="card">
+              <h3 style="margin:0 0 8px;font-size:15px;">Matriz de Riesgos OT</h3>
+              <table>
+                <thead><tr><th>Amenaza</th><th>Control implementado</th><th>Estado</th></tr></thead>
+                <tbody>
+                  <tr><td>Escritura no autorizada en PLC</td><td>Sin <code>publish()</code> en cliente; ACL read-only DMZ</td><td><span class="tag-chip">ACTIVO</span></td></tr>
+                  <tr><td>Exposición de credenciales</td><td>Contraseña MQTT solo en RAM; borrada al desconectar</td><td><span class="tag-chip">ACTIVO</span></td></tr>
+                  <tr><td>Tráfico WebSocket sin cifrar</td><td>Preferencia <code>wss://</code> y alerta visible ante <code>ws://</code></td><td><span class="tag-chip">ACTIVO</span></td></tr>
+                  <tr><td>Abuso endpoint Gemini Web</td><td>Proxy server-side + consentimiento previo al adjuntar PDF</td><td><span class="tag-chip">ACTIVO</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card">
+              <div class="card-row" style="margin-bottom:8px;">
+                <h3 style="margin:0;font-size:15px;">Bitácora de Auditoría Local (Append-Only)</h3>
+                <button id="btn-sec-export-audit" class="btn primary">Exportar CSV</button>
+              </div>
+              <div id="sec-audit-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Barra inferior móvil -->
+      <nav class="bottom-nav" aria-label="Navegación móvil">
+        <button class="nav-btn active" data-view="viewer3d"><span>🧊</span><span>3D</span></button>
+        <button class="nav-btn" data-view="synoptic"><span>🗺️</span><span>2D</span></button>
+        <button class="nav-btn" data-view="catalog"><span>📋</span><span>DTI</span></button>
+        <button class="nav-btn" data-view="alarms">
+          <span>🔔</span><span>Alarmas</span>
+          <span id="mobile-alarm-badge" class="badge hidden">0</span>
+        </button>
+        <button class="nav-btn" data-view="trends"><span>📈</span><span>Tend.</span></button>
+        <button class="nav-btn" data-view="ai"><span>✨</span><span>IA</span></button>
+        <button class="nav-btn" data-view="security"><span>🛡️</span><span>Seg.</span></button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Modal Login MQTT Solo Lectura -->
+  <div id="mqtt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mqtt-modal-title">
+    <form id="mqtt-form" class="modal-card">
+      <div class="card-row">
+        <h3 id="mqtt-modal-title" style="margin:0;font-size:16px;">Conexión MQTT DMZ (Solo Lectura)</h3>
+        <button type="button" id="btn-mqtt-cancel" class="btn">✕</button>
+      </div>
+      <div class="subtitle-muted">Patrón de suscripción fijo: <span class="mono">refineria/elpalito/&lt;unidad&gt;/#</span>. La contraseña vive solo en RAM.</div>
+      <label style="font-size:12px;">URL Broker WebSocket (preferible wss://)</label>
+      <input id="mqtt-url" class="input mono" required placeholder="wss://broker.refineria.local:9001/mqtt" />
+      <div id="mqtt-ws-warning" class="hidden" style="font-size:12px;color:#fdba74;background:rgba(249,115,22,0.14);padding:8px;border-radius:8px;border:1px solid rgba(249,115,22,0.45);">
+        ⚠️ Conexión sin cifrar (<code>ws://</code>) — usar solo en red de laboratorio.
+      </div>
+      <label style="font-size:12px;">Usuario (ej. app_read)</label>
+      <input id="mqtt-user" class="input mono" placeholder="app_read" />
+      <label style="font-size:12px;">Contraseña (no se guarda)</label>
+      <input id="mqtt-pass" type="password" class="input" autocomplete="off" />
+      <div class="card-row" style="justify-content:flex-end;">
+        <button type="submit" class="btn primary">Conectar Solo Lectura</button>
+      </div>
+    </form>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

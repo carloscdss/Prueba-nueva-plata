@@ -1,0 +1,68 @@
+{
+  "uid": "dti-twin-overview",
+  "title": "DTI Twin 3D — El Palito (ALK-6800 & HDT-2500)",
+  "tags": ["dti-twin", "hdt-2500", "alk-6800", "pdvsa"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Tendencias clave HDT-2500 (PT-2501A, TI-2504, TI-2505, PIC-283A/B)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "postgres", "uid": "timescaledb-dti" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS \"time\", val, tag AS metric FROM telemetry WHERE $__timeFilter(ts) AND tag IN ('PT-2501A','TI-2504','TI-2505','PT-283','PIC-283A','PIC-283B','TG-5011','TG-5012') ORDER BY ts ASC"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Tendencias clave ALK-6800 (PI-6801, FI-6802, LT-6807, AI-6829)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "postgres", "uid": "timescaledb-dti" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS \"time\", val, tag AS metric FROM telemetry WHERE $__timeFilter(ts) AND tag IN ('PI-6801','LI-6801','FI-6802','LT-6807','LT-6808','PI-6835','AI-6829') ORDER BY ts ASC"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "barchart",
+      "title": "Alarmas recientes por zona",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "timescaledb-dti" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE(e.zone, 'SIN_ZONA') AS zona, COUNT(*) AS alarmas FROM telemetry t LEFT JOIN equipments e ON e.instruments LIKE '%' || t.tag || '%' WHERE t.ts > NOW() - INTERVAL '15 minutes' AND t.alarm = TRUE GROUP BY zona ORDER BY alarmas DESC"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Calidad de datos (% muestras good últimos 15 min)",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "timescaledb-dti" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT ROUND((100.0 * COUNT(*) FILTER (WHERE quality = 'good') / GREATEST(COUNT(*), 1))::numeric, 2) AS porcentaje_good FROM telemetry WHERE ts > NOW() - INTERVAL '15 minutes'"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+name: Reporte de Error (Bug)
+description: Reporta un fallo en la app Android, PWA Web o stack Backend Docker de DTI Twin 3D.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: unidad
+    attributes:
+      label: Unidad de proceso afectada
+      options:
+        - ALK-6800 (Alquilación HF)
+        - HDT-2500 (Hidrotratamiento Nafta)
+        - Ambas / Global
+    validations:
+      required: true
+  - type: dropdown
+    id: pantalla
+    attributes:
+      label: Pantalla o componente
+      options:
+        - Visor 3D
+        - Sinóptico 2D
+        - Catálogo DTI
+        - Alarmas ISA-18.2
+        - Tendencias Históricas
+        - Asistente IA (Gemini)
+        - Seguridad IEC 62443
+        - PWA Web
+        - Backend Docker
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducir
+      placeholder: |
+        1. Seleccioné la unidad HDT-2500
+        2. Activé el modo Regeneración
+        3. Toqué el equipo D-2502...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Captura de pantalla / Logcat / Mensaje de error
+      description: Adjunta captura del teléfono (Poco X3 Pro) o consola si aplica.

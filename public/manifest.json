@@ -1,0 +1,20 @@
+{
+  "name": "DTI Twin 3D — Gemelo Digital",
+  "short_name": "DTI Twin 3D",
+  "description": "Gemelo Digital 2D + 3D de las unidades ALK-6800 y HDT-2500 (Complejo Refinador El Palito - PDVSA).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070d14",
+  "theme_color": "#070d14",
+  "lang": "es-VE",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

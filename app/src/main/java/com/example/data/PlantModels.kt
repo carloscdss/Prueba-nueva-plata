@@ -36,6 +36,18 @@ data class EquipmentGeometry(
   val stackHeightM: Double? = null,
 )
 
+data class NozzleSpec(
+  val elevM: Double,
+  val side: String,
+  val dnIn: Int,
+)
+
+data class EquipmentDetail(
+  val platformsM: List<Double> = emptyList(),
+  val ladder: Boolean? = null,
+  val nozzles: List<NozzleSpec> = emptyList(),
+)
+
 data class EquipmentItem(
   val tagDti: String,
   val alias: String?,
@@ -50,6 +62,7 @@ data class EquipmentItem(
   val geometry: EquipmentGeometry,
   val instruments: List<String>,
   val mqttTopic: String,
+  val detail: EquipmentDetail? = null,
 )
 
 data class PipeLine(
@@ -110,6 +123,58 @@ data class TelemetryTagValue(
   val maxAlarm: Double,
   val timestamp: String,
 )
+
+data class TelemetrySample(
+  val tag: String,
+  val timestampIso: String,
+  val timestampEpochMs: Long,
+  val value: Double,
+  val unit: String,
+  val alarm: Boolean,
+)
+
+enum class AlarmPriority(val label: String) {
+  ALTA("ALTA"),
+  MEDIA("MEDIA"),
+}
+
+enum class AlarmState(val label: String) {
+  ACTIVA("ACTIVA"),
+  RECONOCIDA("RECONOCIDA"),
+  RTN("RTN"),
+}
+
+data class AlarmEventRecord(
+  val id: String,
+  val unit: PlantUnit,
+  val tag: String,
+  val equipmentTag: String,
+  val zone: String,
+  val lamina: String,
+  val value: Double,
+  val unitStr: String,
+  val minAlarm: Double,
+  val maxAlarm: Double,
+  val priority: AlarmPriority,
+  val state: AlarmState,
+  val activatedAtIso: String,
+  val activatedAtEpochMs: Long,
+  val rtnAtIso: String? = null,
+  val ackAtIso: String? = null,
+)
+
+data class AuditEventRecord(
+  val id: String,
+  val timestampIso: String,
+  val category: String,
+  val actor: String,
+  val detail: String,
+)
+
+enum class HistorySource(val label: String) {
+  LOCAL("Local"),
+  SERVER("Servidor"),
+}
 
 enum class SimulationMode(val label: String) {
   DEMO_NORMAL("Normal"),

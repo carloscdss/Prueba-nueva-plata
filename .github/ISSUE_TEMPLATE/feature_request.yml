@@ -1,0 +1,30 @@
+name: Propuesta de Mejora
+description: Sugiere una mejora funcional, visual o de integración OT/DTI para DTI Twin 3D.
+title: "[Mejora]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área de mejora
+      options:
+        - Visor 3D / Geometría
+        - Sinóptico 2D / Tendencias
+        - Registros DTI / Instrumentación
+        - Asistente IA (Gemini)
+        - Backend Docker / DWSIM / OpenPLC
+        - Seguridad IEC 62443
+    validations:
+      required: true
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción de la mejora
+      placeholder: Explica qué equipo, lámina DTI o flujo te gustaría mejorar y el beneficio operativo esperado.
+    validations:
+      required: true
+  - type: textarea
+    id: referencia
+    attributes:
+      label: Referencia DTI (lámina / tag)
+      placeholder: "Ej. Lámina 2500-1-50-0004, tag PIC-283A/B"

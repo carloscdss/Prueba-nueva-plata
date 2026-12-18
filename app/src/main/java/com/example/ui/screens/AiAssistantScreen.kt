@@ -67,9 +67,22 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PipingAmber
 import com.example.ui.theme.ProcessCyan
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.remember
+import com.example.ui.PlantTwinViewModel
+
 @Composable
 fun AiAssistantScreen(
   plantState: PlantTwinUiState,
+  plantViewModel: PlantTwinViewModel,
   aiState: AiAssistantUiState,
   aiViewModel: ProcessAiViewModel,
   pendingPrompt: String?,
@@ -77,7 +90,17 @@ fun AiAssistantScreen(
   modifier: Modifier = Modifier,
 ) {
   var inputText by rememberSaveable { mutableStateOf("") }
+  var showPdfConsentDialog by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
+
+  val pdfPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        aiViewModel.attachPdf(uri) { auditInfo ->
+          plantViewModel.recordAudit("AI_PDF_ATTACH", "Lámina adjunta al asistente: $auditInfo")
+        }
+      }
+    }
 
   LaunchedEffect(pendingPrompt) {
     val p = pendingPrompt?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -87,6 +110,9 @@ fun AiAssistantScreen(
       unit = plantState.currentUnit,
       selectedEquipment = plantState.selectedEquipment,
       telemetry = plantState.telemetry,
+      simulationMode = plantState.simulationMode,
+      alarms = plantState.alarmEvents,
+      onResponseAudit = { detail -> plantViewModel.recordAudit("AI_ANALYSIS", detail) },
     )
   }
 
@@ -167,7 +193,7 @@ fun AiAssistantScreen(
 
           IconButton(
             onClick = aiViewModel::clearChat,
-            modifier = Modifier.requiredSize(44.dp).testTag("ai_clear_chat_button"),
+            modifier = Modifier.testTag("ai_clear_chat_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.DeleteSweep,
@@ -180,21 +206,63 @@ fun AiAssistantScreen(
       if (!isCompactHeight) {
         Spacer(Modifier.height(6.dp))
 
-        // Quick Prompt Suggestions
-        val quickPrompts =
-          if (plantState.currentUnit == PlantUnit.ALK_6800) {
-            listOf(
-              "Analiza relación ácido/HC y control de interfase en D-6807 / D-6808",
-              "Explica el cabezal 30\" R 1804 A car-seal open hacia el lavador D-6824",
-              "¿Cómo opera la Torre Despojadora de Isobutano D-6810 (lámina 0009)?",
-            )
-          } else {
-            listOf(
-              "Explica el lazo split-range PIC-283A/B en D-2502 (Normal vs Regeneración)",
-              "Verifica calibración térmica de B-2501, D-2501 y D-2503",
-              "¿Qué dispara el enclavamiento SD-B2501 y cómo se aísla IEC 62443?",
+        // Adjuntar lámina DTI (PDF) + chips de PDFs adjuntos
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedButton(
+            onClick = {
+              if (plantState.securitySettings.pdfUploadConsentGranted) {
+                pdfPickerLauncher.launch(arrayOf("application/pdf"))
+              } else {
+                showPdfConsentDialog = true
+              }
+            },
+            modifier = Modifier.testTag("ai_attach_pdf_button"),
+          ) {
+            Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.ai_attach_pdf), style = MaterialTheme.typography.labelSmall)
+          }
+
+          aiState.attachedPdfs.forEach { pdf ->
+            InputChip(
+              selected = true,
+              onClick = { aiViewModel.removeAttachedPdf(pdf.id) },
+              leadingIcon = {
+                Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+              },
+              label = { Text("${pdf.displayName} (${pdf.sizeKb} KB)", style = MaterialTheme.typography.labelSmall) },
+              trailingIcon = {
+                Icon(Icons.Filled.Close, contentDescription = "Quitar PDF", modifier = Modifier.size(14.dp))
+              },
+              modifier = Modifier.testTag("attached_pdf_${pdf.id}"),
             )
           }
+        }
+
+        aiState.attachError?.let { err ->
+          Text(
+            text = err,
+            style = MaterialTheme.typography.labelSmall,
+            color = AlarmRed,
+            modifier = Modifier.padding(top = 2.dp),
+          )
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // 5 Consultas rápidas DTI (Fase F7)
+        val quickPrompts =
+          listOf(
+            "Diagnóstico del split-range PIC-283A/B",
+            "Modos de falla de D-2501",
+            "Qué lámina muestra el rehervidor de D-2503",
+            "Resume las alarmas activas",
+            "Balance del despojador D-2503",
+          )
 
         Row(
           modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -209,6 +277,9 @@ fun AiAssistantScreen(
                     unit = plantState.currentUnit,
                     selectedEquipment = plantState.selectedEquipment,
                     telemetry = plantState.telemetry,
+                    simulationMode = plantState.simulationMode,
+                    alarms = plantState.alarmEvents,
+                    onResponseAudit = { detail -> plantViewModel.recordAudit("AI_ANALYSIS", detail) },
                   )
                 }
               },
@@ -294,6 +365,9 @@ fun AiAssistantScreen(
                         unit = plantState.currentUnit,
                         selectedEquipment = plantState.selectedEquipment,
                         telemetry = plantState.telemetry,
+                        simulationMode = plantState.simulationMode,
+                        alarms = plantState.alarmEvents,
+                        onResponseAudit = { detail -> plantViewModel.recordAudit("AI_ANALYSIS", detail) },
                       )
                     },
                     modifier = Modifier.testTag("ai_retry_button"),
@@ -338,6 +412,9 @@ fun AiAssistantScreen(
               unit = plantState.currentUnit,
               selectedEquipment = plantState.selectedEquipment,
               telemetry = plantState.telemetry,
+              simulationMode = plantState.simulationMode,
+              alarms = plantState.alarmEvents,
+              onResponseAudit = { detail -> plantViewModel.recordAudit("AI_ANALYSIS", detail) },
             )
           }
         },
@@ -352,6 +429,35 @@ fun AiAssistantScreen(
       }
     }
     }
+  }
+
+  if (showPdfConsentDialog) {
+    AlertDialog(
+      onDismissRequest = { showPdfConsentDialog = false },
+      title = { Text("Aviso antes de adjuntar lámina DTI (PDF)") },
+      text = {
+        Text(
+          "Al adjuntar un PDF, el archivo seleccionado se enviará puntualmente a Firebase AI Logic (Gemini) para responder tus preguntas sobre esa lámina. No se almacena en la nube del gemelo ni modifica planos originales. ¿Deseas continuar?"
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showPdfConsentDialog = false
+            plantViewModel.grantPdfUploadConsent()
+            pdfPickerLauncher.launch(arrayOf("application/pdf"))
+          },
+          modifier = Modifier.testTag("pdf_consent_confirm"),
+        ) {
+          Text("Aceptar y elegir PDF")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showPdfConsentDialog = false }) {
+          Text("Cancelar")
+        }
+      },
+    )
   }
 }
 

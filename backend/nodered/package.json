@@ -1,0 +1,10 @@
+{
+  "name": "dti-twin-nodered",
+  "version": "2.0.0",
+  "description": "Orquestador Node-RED para DTI Twin 3D (MQTT -> TimescaleDB + WebSocket + OPC-UA)",
+  "private": true,
+  "dependencies": {
+    "node-red-contrib-postgres": "*"
+  },
+  "license": "MIT"
+}

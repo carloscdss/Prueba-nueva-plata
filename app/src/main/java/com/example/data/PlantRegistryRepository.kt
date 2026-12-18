@@ -45,6 +45,26 @@ class PlantRegistryRepository(private val context: Context) {
         val alias =
           if (aliasVal == null || aliasVal == JSONObject.NULL) null else aliasVal.toString()
 
+        val detailObj = eq.optJSONObject("detail")
+        val detail =
+          detailObj?.let { dObj ->
+            val platArr = dObj.optJSONArray("platforms_m") ?: JSONArray()
+            val platforms = (0 until platArr.length()).map { i -> platArr.optDouble(i, 0.0) }
+            val ladder = if (dObj.has("ladder") && !dObj.isNull("ladder")) dObj.optBoolean("ladder") else null
+            val nozzlesArr = dObj.optJSONArray("nozzles") ?: JSONArray()
+            val nozzles =
+              (0 until nozzlesArr.length()).mapNotNull { i ->
+                nozzlesArr.optJSONObject(i)?.let { n ->
+                  NozzleSpec(
+                    elevM = n.optDouble("elev_m", 1.0),
+                    side = n.optString("side", "N"),
+                    dnIn = n.optInt("dn_in", 4),
+                  )
+                }
+              }
+            EquipmentDetail(platformsM = platforms, ladder = ladder, nozzles = nozzles)
+          }
+
         EquipmentItem(
           tagDti = eq.getString("tag_dti"),
           alias = alias?.takeIf { it.isNotBlank() },
@@ -68,6 +88,7 @@ class PlantRegistryRepository(private val context: Context) {
             ),
           instruments = (0 until instArr.length()).map { instArr.getString(it) },
           mqttTopic = eq.optString("mqtt_topic", ""),
+          detail = detail,
         )
       }
 
@@ -152,6 +173,16 @@ object DemoTelemetryGenerator {
       timeZone = TimeZone.getTimeZone("UTC")
     }
 
+  @Synchronized
+  fun nowIso(): String = isoFormatter.format(Date())
+
+  @Synchronized
+  fun formatIso(epochMs: Long): String = isoFormatter.format(Date(epochMs))
+
+  @Synchronized
+  fun parseIsoToEpochMs(iso: String): Long? =
+    runCatching { isoFormatter.parse(iso)?.time }.getOrNull()
+
   private data class TagBaseline(
     val nominal: Double,
     val unit: String,
@@ -176,6 +207,7 @@ object DemoTelemetryGenerator {
       "TG-5012" to TagBaseline(680.0, "°C", 380.0, 800.0, 4.0),
       "XT-2573" to TagBaseline(96.5, "% Conv S", 88.0, 100.0, 0.3),
       "PDIT-2502" to TagBaseline(18.5, "psi", 5.0, 35.0, 0.6),
+      "LT-7604" to TagBaseline(55.0, "%", 20.0, 85.0, 1.2),
       // ALK-6800 calibrated tags from 23 DTI sheets
       "PI-6801" to TagBaseline(148.0, "psig", 95.0, 165.0, 1.8),
       "LI-6801" to TagBaseline(54.0, "%", 20.0, 85.0, 1.2),
@@ -199,7 +231,7 @@ object DemoTelemetryGenerator {
     mode: SimulationMode,
     forcedAlarmEquipment: String?,
   ): Map<String, TelemetryTagValue> {
-    val now = isoFormatter.format(Date())
+    val now = nowIso()
     val result = LinkedHashMap<String, TelemetryTagValue>()
 
     registry.equipments.forEachIndexed { eqIdx, eq ->

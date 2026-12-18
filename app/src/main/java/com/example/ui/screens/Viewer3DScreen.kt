@@ -95,6 +95,14 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PipingAmber
 import com.example.ui.theme.ProcessCyan
 import com.example.ui.theme.PumpEmerald
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ShowChart
+import com.example.data.AlarmState
+import com.example.ui.components.MqttLoginDialog
+import com.example.ui.components.TelemetrySparkline
+import com.example.ui.components.formatZoneShortLabel
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val VIRTUAL_HOST = "https://local.dti.app"
@@ -104,6 +112,8 @@ fun Viewer3DScreen(
   uiState: PlantTwinUiState,
   viewModel: PlantTwinViewModel,
   onAskGeminiAboutEquipment: () -> Unit,
+  onOpenAlarmsForEquipment: (String) -> Unit,
+  onOpenTrends: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -157,6 +167,16 @@ fun Viewer3DScreen(
         "window.Plant3D?.setSimulationState('${uiState.simulationMode.name}', $alarmArg);",
         null,
       )
+    }
+  }
+
+  LaunchedEffect(uiState.activeAlarmEquipments, uiState.forcedAlarmEquipment, isSceneReady, webViewRef) {
+    val wv = webViewRef ?: return@LaunchedEffect
+    if (isSceneReady) {
+      val allAlarms =
+        (uiState.activeAlarmEquipments + listOfNotNull(uiState.forcedAlarmEquipment)).distinct()
+      val arrJson = JSONArray(allAlarms).toString()
+      wv.evaluateJavascript("window.Plant3D?.setAlarmTags($arrJson);", null)
     }
   }
 
@@ -267,11 +287,14 @@ fun Viewer3DScreen(
           ) {
             EquipmentInspectorPanel(
               uiState = uiState,
+              viewModel = viewModel,
               onSwitchSimMode = viewModel::setSimulationMode,
               onFocusIn3D = { tag ->
                 webViewRef?.evaluateJavascript("window.Plant3D?.focusEquipment(${JSONObject.quote(tag)});", null)
               },
               onAskGemini = onAskGeminiAboutEquipment,
+              onOpenAlarmsForEquipment = onOpenAlarmsForEquipment,
+              onOpenTrends = onOpenTrends,
               onClose = { showInspector = false },
             )
           }
@@ -347,7 +370,7 @@ fun Viewer3DScreen(
                 )
                 IconButton(
                   onClick = { showRotationBanner = false },
-                  modifier = Modifier.size(34.dp).testTag("dismiss_rotation_hint_button"),
+                  modifier = Modifier.testTag("dismiss_rotation_hint_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Filled.Close,
@@ -379,11 +402,14 @@ fun Viewer3DScreen(
           ) {
             EquipmentInspectorPanel(
               uiState = uiState,
+              viewModel = viewModel,
               onSwitchSimMode = viewModel::setSimulationMode,
               onFocusIn3D = { tag ->
                 webViewRef?.evaluateJavascript("window.Plant3D?.focusEquipment(${JSONObject.quote(tag)});", null)
               },
               onAskGemini = onAskGeminiAboutEquipment,
+              onOpenAlarmsForEquipment = onOpenAlarmsForEquipment,
+              onOpenTrends = onOpenTrends,
               onClose = { showInspector = false },
             )
           }
@@ -404,6 +430,8 @@ fun Viewer3DScreen(
 
   if (uiState.showMqttDialog) {
     MqttLoginDialog(
+      initialUrl = uiState.securitySettings.lastMqttUrl,
+      initialUser = uiState.securitySettings.lastMqttUsername,
       onDismiss = { viewModel.openMqttDialog(false) },
       onConnect = { url, user, pass -> viewModel.connectMqtt(url, user, pass) },
     )
@@ -731,10 +759,7 @@ private fun ViewerTopHud(
                 )
               }
             }
-            IconButton(
-              onClick = onToggleLayersBar,
-              modifier = Modifier.size(32.dp),
-            ) {
+            IconButton(onClick = onToggleLayersBar) {
               Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Cerrar panel de vistas",
@@ -807,42 +832,17 @@ private fun ViewerTopHud(
   }
 }
 
-private fun formatZoneChipLabel(zoneId: String): String =
-  when (zoneId) {
-    "Z1_ALMACENAMIENTO_ACIDO" -> "Z1 Almacén HF"
-    "Z2_REACCION_TREN_A" -> "Z2 Tren A"
-    "Z3_REACCION_TREN_B" -> "Z3 Tren B"
-    "Z4_REGEN_ACIDO_KOH" -> "Z4 Regen/KOH"
-    "Z5_DESPOJADOR_IC4" -> "Z5 Despoj. iC4"
-    "Z6_DEPROPANIZADORA" -> "Z6 Deprop."
-    "Z7_NEUTRALIZACION_ALIVIO" -> "Z7 Alivio"
-    "Z8_SERVICIOS_PURGA" -> "Z8 Servicios"
-    "Z1_CARGA_BOMBAS" -> "Z1 Carga"
-    "Z2_PRECALENTAMIENTO" -> "Z2 Precalent."
-    "Z3_HORNO_REACTOR" -> "Z3 Reactor"
-    "Z4_CONDENSACION_FLASH" -> "Z4 Flash HP"
-    "Z5_RECICLO_H2" -> "Z5 Reciclo H2"
-    "Z6_DESPOJADORA_REHERVIDOR" -> "Z6 Despojadora"
-    "Z7_ESTABILIZACION_NAFTA" -> "Z7 Estabiliz."
-    "Z8_ALIVIO_ANTORCHA" -> "Z8 Antorcha"
-    else -> {
-      val prefix = zoneId.substringBefore('_')
-      val body =
-        zoneId.substringAfter('_', "")
-          .replace('_', ' ')
-          .lowercase()
-          .replaceFirstChar { it.uppercase() }
-          .take(12)
-      if (body.isBlank()) prefix else "$prefix $body"
-    }
-  }
+private fun formatZoneChipLabel(zoneId: String): String = formatZoneShortLabel(zoneId)
 
 @Composable
 private fun EquipmentInspectorPanel(
   uiState: PlantTwinUiState,
+  viewModel: PlantTwinViewModel,
   onSwitchSimMode: (SimulationMode) -> Unit,
   onFocusIn3D: (String) -> Unit,
   onAskGemini: () -> Unit,
+  onOpenAlarmsForEquipment: (String) -> Unit,
+  onOpenTrends: (String) -> Unit,
   onClose: (() -> Unit)?,
 ) {
   val eq = uiState.selectedEquipment
@@ -857,8 +857,13 @@ private fun EquipmentInspectorPanel(
     return
   }
 
+  val eqActiveAlarmCount =
+    uiState.alarmEvents.count {
+      it.unit == uiState.currentUnit && it.equipmentTag == eq.tagDti && it.state == AlarmState.ACTIVA
+    }
   val isAlarmEq =
-    uiState.forcedAlarmEquipment == eq.tagDti ||
+    eqActiveAlarmCount > 0 ||
+      uiState.forcedAlarmEquipment == eq.tagDti ||
       eq.instruments.any { uiState.telemetry[it]?.alarm == true }
 
   Column(modifier = Modifier.fillMaxSize()) {
@@ -904,7 +909,7 @@ private fun EquipmentInspectorPanel(
         )
       }
       if (onClose != null) {
-        IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+        IconButton(onClick = onClose) {
           Icon(
             imageVector = Icons.Filled.Close,
             contentDescription = "Ocultar inspector",
@@ -928,6 +933,80 @@ private fun EquipmentInspectorPanel(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface,
         )
+      }
+
+      if (isAlarmEq) {
+        item {
+          Surface(
+            color = AlarmRed.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, AlarmRed.copy(alpha = 0.65f)),
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable { onOpenAlarmsForEquipment(eq.tagDti) }
+                .testTag("inspector_alarm_banner"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = "Alarma activa en equipo",
+                tint = AlarmRed,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text =
+                  if (eqActiveAlarmCount > 0) "$eqActiveAlarmCount alarma(s) activa(s) — Toca para ir a Alarmas"
+                  else "Condición de alarma detectada — Ver en Alarmas",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = AlarmRed,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+
+      val primaryInst = eq.instruments.firstOrNull()
+      if (primaryInst != null) {
+        item {
+          val sparkSamples = remember(uiState.historyVersion, primaryInst) {
+            viewModel.getSparkline(primaryInst)
+          }
+          val primaryAlarm = uiState.telemetry[primaryInst]?.alarm == true
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onOpenTrends(primaryInst) }
+                .padding(vertical = 2.dp)
+                .testTag("inspector_sparkline_row"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Tendencia $primaryInst (últ. 60 pts)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              TelemetrySparkline(samples = sparkSamples, isAlarm = primaryAlarm)
+            }
+            OutlinedButton(
+              onClick = { onOpenTrends(primaryInst) },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("inspector_trends_button"),
+            ) {
+              Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Tendencias", style = MaterialTheme.typography.labelSmall)
+            }
+          }
+        }
       }
 
       // HDT-2500 Split-range PIC-283A/B toggle
@@ -1111,64 +1190,4 @@ private fun TelemetryRow(tag: String, telemetry: TelemetryTagValue?) {
       color = if (isAlarm) AlarmRed else ProcessCyan,
     )
   }
-}
-
-@Composable
-private fun MqttLoginDialog(
-  onDismiss: () -> Unit,
-  onConnect: (String, String, String) -> Unit,
-) {
-  var wsUrl by rememberSaveable { mutableStateOf("ws://192.168.1.50:9001") }
-  var username by rememberSaveable { mutableStateOf("hdt2500") }
-  var password by remember { mutableStateOf("") }
-
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.mqtt_dialog_title)) },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-          text = stringResource(R.string.mqtt_iec_notice),
-          style = MaterialTheme.typography.bodySmall,
-          color = PipingAmber,
-        )
-        OutlinedTextField(
-          value = wsUrl,
-          onValueChange = { wsUrl = it },
-          label = { Text(stringResource(R.string.mqtt_url_label)) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("mqtt_url_input"),
-        )
-        OutlinedTextField(
-          value = username,
-          onValueChange = { username = it },
-          label = { Text(stringResource(R.string.mqtt_user_label)) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("mqtt_user_input"),
-        )
-        OutlinedTextField(
-          value = password,
-          onValueChange = { password = it },
-          label = { Text(stringResource(R.string.mqtt_pass_label)) },
-          singleLine = true,
-          visualTransformation = PasswordVisualTransformation(),
-          modifier = Modifier.fillMaxWidth().testTag("mqtt_pass_input"),
-        )
-      }
-    },
-    confirmButton = {
-      Button(
-        onClick = { onConnect(wsUrl, username, password) },
-        enabled = wsUrl.isNotBlank(),
-        modifier = Modifier.testTag("mqtt_connect_confirm_button"),
-      ) {
-        Text(stringResource(R.string.action_connect_mqtt))
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancelar")
-      }
-    },
-  )
 }

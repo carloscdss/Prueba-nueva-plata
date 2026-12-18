@@ -1,8 +1,12 @@
 <resources>
     <string name="app_name">DTI Twin 3D</string>
     <string name="nav_viewer_3d">Visor 3D</string>
-    <string name="nav_catalog_dti">Catálogo DTI</string>
+    <string name="nav_synoptic_2d">Sinóptico</string>
+    <string name="nav_catalog_dti">Catálogo</string>
+    <string name="nav_alarms">Alarmas</string>
+    <string name="nav_trends">Tendencias</string>
     <string name="nav_ai_assistant">Asistente IA</string>
+    <string name="nav_security">Seguridad</string>
     <string name="unit_alk6800">ALK-6800 (23 DTI)</string>
     <string name="unit_hdt2500">HDT-2500 (15 DTI)</string>
     <string name="hint_landscape_mode">Gira el móvil a horizontal para vista panorámica de sala de control</string>
@@ -12,15 +16,22 @@
     <string name="action_disconnect_mqtt">Desconectar MQTT</string>
     <string name="action_view_in_3d">Ver en 3D</string>
     <string name="action_ask_gemini">Consultar a Gemini</string>
+    <string name="action_view_trends">Ver tendencias</string>
     <string name="mqtt_dialog_title">Conexión MQTT WebSocket (Solo lectura)</string>
-    <string name="mqtt_url_label">Broker WebSocket (ws:// o wss://)</string>
+    <string name="mqtt_url_label">Broker WebSocket (wss:// recomendado o ws://)</string>
     <string name="mqtt_user_label">Usuario MQTT</string>
-    <string name="mqtt_pass_label">Contraseña MQTT</string>
-    <string name="mqtt_iec_notice">Cumple IEC 62443: conexión estrictamente de solo lectura hacia el broker DMZ.</string>
+    <string name="mqtt_pass_label">Contraseña MQTT (solo en memoria)</string>
+    <string name="mqtt_iec_notice">Cumple IEC 62443: conexión estrictamente de solo lectura hacia el broker DMZ. La clave jamás se guarda en disco.</string>
+    <string name="mqtt_unencrypted_warning">Conexión sin cifrar — usar solo en red de laboratorio.</string>
     <string name="catalog_search_hint">Buscar tag, equipo, lámina o instrumento…</string>
     <string name="ai_thinking_label">Pensamiento profundo</string>
     <string name="ai_input_hint">Pregunta sobre DTI, lazos PID, S/D o anomalías…</string>
     <string name="ai_send">Enviar</string>
     <string name="ai_retry">Reintentar</string>
     <string name="ai_clear">Nueva consulta</string>
+    <string name="ai_attach_pdf">Adjuntar lámina DTI (PDF)</string>
+    <string name="alarms_empty">Sin alarmas activas ni eventos recientes.</string>
+    <string name="alarms_ack_all">Reconocer todo</string>
+    <string name="alarms_silence_5m">Silenciar sonido 5 min</string>
+    <string name="security_policy_statement">Este gemelo digital es un sistema de VISUALIZACIÓN de solo lectura. Ninguna funcionalidad escribe en sistemas de control. Toda conexión a datos de planta debe realizarse a través de un broker MQTT en DMZ con usuario de solo lectura y TLS.</string>
 </resources>
