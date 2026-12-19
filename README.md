@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/Versi%C3%B3n-0.9.0-teal.svg)
 ![IEC 62443](https://img.shields.io/badge/IEC%2062443-Solo%20Lectura-00897B.svg)
 
-Gemelo digital industrial **3D + 2D** en tiempo real para las unidades de proceso **Alquilación (ALK-6800)** e **Hidrotratamiento de Nafta (HDT-2500)** del **Complejo Refinador El Palito (PDVSA)**. Disponible como aplicación nativa **Android (Kotlin + Jetpack Compose + Three.js)**, **PWA Web instalable offline** y **stack backend Docker** con Mosquitto, TimescaleDB, Node-RED, FastAPI, OpenPLC y Grafana.
+Gemelo digital industrial **3D + 2D** en tiempo real para las unidades de proceso **Alquilación ** e **Hidrotratamiento de Nafta . Disponible como aplicación nativa **Android (Kotlin + Jetpack Compose + Three.js)**, **PWA Web instalable offline** y **stack backend Docker** con Mosquitto, TimescaleDB, Node-RED, FastAPI, OpenPLC y Grafana.
 
 ---
 
