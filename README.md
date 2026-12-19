@@ -1,4 +1,4 @@
-# DTI Twin 3D — Gemelo Digital de Refinería
+# DTI Twin 3D — Gemelo Digital 
 
 [![Android CI](https://github.com/carloscdss/Prueba-nueva-plata/actions/workflows/build-apk.yml/badge.svg)](https://github.com/carloscdss/Prueba-nueva-plata/actions/workflows/build-apk.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
